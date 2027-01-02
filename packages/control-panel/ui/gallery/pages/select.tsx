@@ -28,7 +28,7 @@ export default definePage({
     { label: 'Short list (no search)', node: <SelectField label="Model" name="sample-search-short" value="Aurora 2" raw options={examples.slice(0,7)} searchable /> },
     { label: 'Select with action', node: <SelectActionRow><Select {...pick('sample-select-action', 'local', ['local', 'cloud'])} /><Button size="sm">Refresh</Button></SelectActionRow> },
     { label: 'Compact', node: <SelectField label="Compact" {...pick('sample-compact', 'one', ['one', 'two'], { compact: true })} /> },
-    { label: 'Pill', node: <Select pill fitOptions name="sample-pill" value="cable" options={['cable', 'wifi']} labels={{ cable: 'Cable', wifi: 'WiFi' }} title="How to reach the Quest" /> },
+    { label: 'Pill', node: <Select pill fitOptions name="sample-pill" value="cable" options={['cable', 'wifi']} labels={{ cable: 'Cable', wifi: 'Wi-Fi' }} title="How to reach the Quest" /> },
     { label: 'Pill without a choice', node: <Select pill name="sample-pill-unset" value="" options={['cable', 'wifi']} placeholder="Connection" /> },
     { label: 'Disabled pill', node: <Select pill disabled name="sample-pill-disabled" value="cable" options={['cable']} /> },
     { label: 'Loading pill', node: <Select pill name="sample-pill-loading" value="cable" options={['cable']} busyLabel="Checking…" /> },
@@ -61,7 +61,7 @@ export default definePage({
     import: "import { Button, Select, SelectActionRow, SelectField } from '/design-system/components/index.ts';",
     code: `<SelectField label="Quality" name="quality" value="high" options={['low', 'high']} labels={{ low: 'Low', high: 'High' }} />
 <SelectActionRow>
-  <Select pill fitOptions name="connection" value="cable" options={['cable', 'wifi']} labels={{ cable: 'Cable', wifi: 'WiFi' }} />
+  <Select pill fitOptions name="connection" value="cable" options={['cable', 'wifi']} labels={{ cable: 'Cable', wifi: 'Wi-Fi' }} />
   <Button size="sm">Refresh</Button>
 </SelectActionRow>`,
     live: <SelectField label="Quality" {...pick('usage-quality', 'high', ['low', 'high'])} />,

@@ -70,11 +70,11 @@ test('Cases reveals the selected first and lower tests on entry without followin
       return r.height>0 && r.top>=Math.max(group.bottom,box.top)-1 && r.bottom<=box.top+l.clientHeight+1; })()`;
     await navigate(testsPage(server),`!!${list}`);
     for (const id of ['inputs','webxr-hands']) {
-      await evaluate(`Array.from(${list}.querySelectorAll('button')).find(b=>b.querySelector('code')?.textContent===${JSON.stringify(id)}).click()`);
+      await evaluate(`Array.from(${list}.querySelectorAll('button')).find(b=>b.dataset.case===${JSON.stringify(id)}).click()`);
       await evaluate(`${fold}.click()`);
       await navigate(testsPage(server),`!!${selected}`);
       await until(evaluate,visible);
-      assert.equal(await evaluate(`${selected}.querySelector('code').textContent`),id);
+      assert.equal(await evaluate(`${selected}.dataset.case`),id);
       assert.equal(await evaluate(`${fold}.getAttribute('aria-expanded')`),'true');
       const point = await evaluate(`(() => { const b=${list}.getBoundingClientRect();return {x:b.x+b.width/2,y:b.y+b.height/2}; })()`);
       await send('Input.dispatchMouseEvent',{ type:'mouseWheel', ...point, deltaX:0, deltaY:id==='inputs'?250:-250 });
@@ -93,7 +93,7 @@ test('Tests shares Prerequisites row height and gaps and clears dividers beside 
       await send('Emulation.setDeviceMetricsOverride',{width,height:900,mobile:false,deviceScaleFactor:1});
       await send('Input.dispatchMouseEvent',{ type:'mouseMoved',x:0,y:0 });
       await navigate(testsPage(server),`!!document.querySelector('[aria-label="Case catalog"] .ds-sidebar-list-item')`);
-      await evaluate(`[...document.querySelectorAll('.ds-sidebar-list-item')].find(e=>e.querySelector('code').textContent==='inputs').click()`);
+      await evaluate(`[...document.querySelectorAll('.ds-sidebar-list-item')].find(e=>e.dataset.case==='inputs').click()`);
       const selector = `document.querySelector('[aria-label="Test steps"]')`;
       const ready = `${selector}?.querySelector('button[aria-label="Controllers only"]')`;
       await until(evaluate,`!!${ready}`);

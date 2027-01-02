@@ -30,6 +30,8 @@ button.ds-setup-install::before, button.ds-setup-install > span { grid-area: 1 /
 .ds-setup-checks { display: grid; margin: 0; padding: 0; list-style: none; }
 .ds-setup-checks .ds-setup-step { padding-block: var(--ds-space-8); align-items: center; }
 .ds-setup-checks .ds-setup-step:first-child { padding-top: 0; }
+/* Debug Tests' Prerequisites badges and buttons end where the badges of Tests and Results end. */
+#test-prerequisites-body > .ds-setup-step { padding-inline-end: var(--ds-space-row-end); }
 .ds-setup-checks .ds-setup-label { color: var(--ds-text-secondary); font-size: var(--ds-font-size-sm); font-weight: var(--ds-font-weight-regular); }
 .ds-setup-checks .ds-setup-step:last-child { border-bottom: 0; padding-bottom: 0; }
 .ds-setup-even { grid-auto-rows: 1fr; }
@@ -613,7 +615,12 @@ button.ds-drag-handle:active, [data-dragging] button.ds-drag-handle { cursor: gr
 
 /* Shared control and form variations */
 .ds-control-group { display: grid; gap: var(--ds-space-stack); }
-.ds-disclosure > summary { cursor: pointer; color: var(--ds-text-secondary); font-size: var(--ds-font-size-sm); font-weight: var(--ds-font-weight-medium); }
+/* The one small opener (a Disclosure): a capitalised word after a chevron, closed pointing right, open pointing down. Output, Report,
+   Details and Advanced all draw it, in every panel page and plugin page that loads this sheet. */
+.ds-disclosure > summary { display: flex; align-items: baseline; gap: var(--ds-space-6); list-style: none; cursor: pointer; color: var(--ds-text-secondary); font-size: var(--ds-font-size-sm); font-weight: var(--ds-font-weight-medium); }
+.ds-disclosure > summary::-webkit-details-marker { display: none; }
+.ds-disclosure > summary::before { content: ""; flex: none; width: var(--ds-dropdown-chevron-size); height: var(--ds-dropdown-chevron-size); border: solid currentColor; border-width: 0 var(--ds-dropdown-mark-stroke) var(--ds-dropdown-mark-stroke) 0; transform: rotate(-45deg); align-self: center; transition: transform var(--ds-duration-fast); }
+.ds-disclosure[open] > summary::before { transform: rotate(45deg); }
 .ds-disclosure > summary:hover { color: var(--ds-text-primary); }
 .ds-disclosure[open] > summary { margin-bottom: var(--ds-space-stack); }
 .ds-button-row { display: flex; align-items: center; gap: var(--ds-space-8); flex-wrap: wrap; }
@@ -1205,9 +1212,10 @@ button.ds-add-action:focus-visible { background: var(--ds-surface-subtle); }
 .item .ds-icon-button:where(:not(.ds-icon-button-danger)):hover:not(:disabled),
 .item .ds-icon-button:where(:not(.ds-icon-button-danger)):focus-visible { background: var(--ds-surface-raised); color: var(--ds-text-primary); outline: none; }
 .item .body { grid-column: 2 / -1; margin-top: var(--ds-space-6); min-width: 0; }
-.item details { position: relative; }
-.item details summary { cursor: pointer; font-size: var(--ds-font-size-sm); color: var(--ds-text-secondary); padding-right: var(--ds-space-32); }
-.item details .ds-copy-block { margin-top: var(--ds-space-6); }
+.item .ds-disclosure { position: relative; }
+.item .ds-disclosure > summary { padding-right: var(--ds-space-32); }
+.item .ds-disclosure[open] > summary { margin-bottom: 0; }
+.item .ds-disclosure .ds-copy-block { margin-top: var(--ds-space-6); }
 /* An output list (ItemList output: Jobs, Debug test results, the Update review). A row's status pill or number and its
    actions share the value line at the top, a neutral pill stands out from the row, an open output keeps the row's end
    padding below it, and the time sits at the right of the output's summary line (alone on that line in a row without
@@ -1216,8 +1224,8 @@ button.ds-add-action:focus-visible { background: var(--ds-surface-subtle); }
 .ds-output-list .item .value { display: flex; align-items: center; gap: var(--ds-space-8); }
 .ds-output-list .state.neutral { background: var(--ds-surface-raised); }
 .ds-output-list .item:has(> .body > details[open]) { --ds-item-block-end: var(--ds-space-12); }
-.ds-output-list .item .job-time { font-family: var(--font-mono); font-size: var(--ds-font-size-sm); color: var(--ds-text-secondary); font-variant-numeric: tabular-nums; }
-.ds-output-list .item details > summary .job-time { position: absolute; top: 0; right: 0; }
+.ds-output-list .item .job-time { font-family: var(--font-mono); font-size: var(--ds-font-size-sm); font-weight: var(--ds-font-weight-medium); color: var(--ds-text-secondary); font-variant-numeric: tabular-nums; }
+.ds-output-list .item .ds-disclosure > summary .job-time { position: absolute; top: 0; right: 0; }
 .ds-output-list .item > .body > .job-time { display: block; text-align: right; }
 /* A row action shown while its row is hovered, holds focus or has its output open (a delete); without hover (touch) it always shows. */
 .item .ds-item-reveal { opacity: 0; transition: opacity var(--ds-duration-fast); }

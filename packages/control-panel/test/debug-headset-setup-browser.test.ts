@@ -153,7 +153,7 @@ test('Prerequisites install what the Embedded Headset package test needs before 
     // A test that opens an app lists its test copy on every platform, and choosing Headset adds the Quest's rows.
     const block = `[...document.querySelectorAll('h2')].some(h => h.textContent === 'Prerequisites')`;
     const frame = (condition: string) => evaluate(`new Promise(resolve => requestAnimationFrame(() => resolve(${condition})))`);
-    const pickCase = (id: string) => evaluate(`[...document.querySelectorAll('nav[aria-label="Case catalog"] code')].find(code => code.textContent === '${id}').closest('button').click()`);
+    const pickCase = (id: string) => evaluate(`document.querySelector('nav[aria-label="Case catalog"] [data-case="${id}"]').click()`);
     const pickPlatform = (name: string) => evaluate(`[...document.querySelectorAll('.platform-options button')].find(button => button.textContent === '${name}').click()`);
     await pickCase('launch');
     await pickPlatform('Browser');

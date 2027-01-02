@@ -1,5 +1,5 @@
 import { useState } from 'react';
-import { Badge, Button, CodeBlock, Flex, IconButton, Input, Item, ItemList, SelectField, Stack } from '../../design-system/components/index.ts';
+import { Badge, Button, CodeBlock, Disclosure, Flex, IconButton, Input, Item, ItemList, SelectField, Stack } from '../../design-system/components/index.ts';
 import { Dialog, DialogActions, EmptyState } from '../../design-system/composites/index.ts';
 import { copyWithStatus, showCopyStatus } from '../../design-system/enhancers/job-log.js';
 import { duration } from '../../shared/duration.ts';
@@ -23,9 +23,9 @@ function RunFolder({ run, folder, warn }: { run: string; folder: string; warn(te
   return <ul className="ds-setup-checks ds-setup-even" aria-label="Run folder"><li className="ds-setup-step"><span className="ds-setup-label mono">{folder}</span>
     <IconButton icon="folder" label={`Open folder ${folder}`} tooltip="Open folder" onClick={() => void testApi('/open-folder',{run}).catch(e => warn(e.message))} /></li></ul>;
 }
-function ConfirmDelete({ name, close, confirm }: { name: string; close(): void; confirm(): void }) {
+function ConfirmDelete({ close, confirm }: { close(): void; confirm(): void }) {
   return <dialog className="ds-dialog ds-dialog-small" aria-labelledby="test-delete-title" ref={d => { if (d && !d.open) d.showModal(); }} onClose={close}>
-    <Dialog title="Delete result?" titleId="test-delete-title" close={null} description={`${name}: its report and local logs will be permanently deleted.`}
+    <Dialog title="Delete result?" titleId="test-delete-title" close={null} description="All logs will be permanently deleted."
       actions={<DialogActions><Button action onClick={close}>Cancel</Button><Button action variant="danger" onClick={confirm}>Delete</Button></DialogActions>} />
   </dialog>;
 }
@@ -44,18 +44,18 @@ function ResultRow({ run, scope, app, platform, remove, warn }: { run: CheckRun;
   return <><Item tone={look.tone} title={scope} detail={`${app} · ${platform} · ${when}`} data-run={run.id}
     value={<>{!open && <IconButton icon="copy" className="ds-item-reveal" label={`Copy output of result ${name}`} tooltip="Copy output" onClick={event => void copyWithStatus(event.currentTarget, async () => (output ?? await read()).text).catch(e => warn(e.message))} />}
       <IconButton icon="trash" tone="danger" className="ds-item-reveal" label={`Delete result ${name}`} tooltip="Delete" onClick={() => ask(true)} /><Badge tone={look.tone}>{look.word}</Badge></>}
-    body={<details open={open} onToggle={event => toggle(event.currentTarget.open)}><summary>Output{run.finalized ? <span className="job-time">{duration(run.finalized - run.start)}</span> : null}</summary>
+    body={<Disclosure open={open} onToggle={event => toggle(event.currentTarget.open)} summary={<>Output{run.finalized ? <span className="job-time">{duration(run.finalized - run.start)}</span> : null}</>}>
       {open && output !== null && <Stack>
         <CodeBlock variant="log" copy={{ label: 'Copy output', onClick: event => void copyWithStatus(event.currentTarget, () => output.text) }}>{output.text}</CodeBlock>
         <RunFolder run={run.id} folder={output.folder} warn={warn} />
       </Stack>}
-    </details>} />
-    {asking && <ConfirmDelete name={name} close={() => ask(false)} confirm={() => { ask(false); remove(run.id); }} />}</>;
+    </Disclosure>} />
+    {asking && <ConfirmDelete close={() => ask(false)} confirm={() => { ask(false); remove(run.id); }} />}</>;
 }
-/** The confirmation for deleting every result this tab lists: how many, of which test, and that it cannot be undone. */
-export function ConfirmDeleteAll({ count, test, close, confirm }: { count: number; test: string; close(): void; confirm(): void }) {
+/** The confirmation for deleting every result this tab lists; it says the same short thing as deleting one. */
+export function ConfirmDeleteAll({ close, confirm }: { close(): void; confirm(): void }) {
   return <dialog className="ds-dialog ds-dialog-small" aria-labelledby="test-delete-all-title" ref={d => { if (d && !d.open) d.showModal(); }} onClose={close}>
-    <Dialog title="Delete all results?" titleId="test-delete-all-title" close={null} description={`${count === 1 ? '1 result' : `${count} results`} of ${test} will be permanently deleted with their reports and logs. This cannot be undone.`}
+    <Dialog title="Delete all results?" titleId="test-delete-all-title" close={null} description="All logs will be permanently deleted."
       actions={<DialogActions><Button action onClick={close}>Cancel</Button><Button action variant="danger" onClick={confirm}>Delete all</Button></DialogActions>} />
   </dialog>;
 }

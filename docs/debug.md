@@ -132,7 +132,7 @@ Fresh apps have the in-app overlay off. Which presets an app shows and whether t
 
 The shared Start/Stop buttons retain a visible background and border when idle, with distinct hover and keyboard-focus states.
 
-Apps, Hands and Debug use lowercase header lifecycle badges such as **not started**, **starting**, **running**, **stopping** and **stopped**, always after restart, rebuild and update indicators. Debug shows **busy** if another app owns its host.
+Apps, Hands and Debug use capitalised header lifecycle badges such as **Ready**, **Starting**, **Running**, **Stopping** and **Stopped**, always after restart, rebuild and update indicators. Debug shows **busy** if another app owns its host.
 
 The built-in **Performance** preset shows Performance, Renderer, Session and Machine, **Cameras** the camera images and **System** the System card.
 Presets already saved in the workspace keep their cards; the new cards are in the library, and **Reset to defaults**

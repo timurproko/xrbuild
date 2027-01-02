@@ -162,7 +162,7 @@ export function OwnerHeading({ id, title, tabs, children, action, unavailable, s
 /** The Settings page's section of one plugin: its name, the Not saved label, a saved or disabled chip, and the card. */
 export function PluginSettingsSection({ plugin, ctx, onConfigSubmit }: { plugin: Plugin; ctx: PluginContext; onConfigSubmit(event: React.FormEvent<HTMLFormElement>, form: HTMLFormElement): void }) {
   const { paused, show, titlesOnly } = usePluginAvailability(plugin);
-  const status = <Badge id={`plugin-settings-status-${plugin.id}`} tone={plugin.enabled ? 'ok' : 'none'} hidden={plugin.enabled}>{plugin.enabled ? '' : 'disabled'}</Badge>;
+  const status = <Badge id={`plugin-settings-status-${plugin.id}`} tone={plugin.enabled ? 'ok' : 'none'} hidden={plugin.enabled}>{plugin.enabled ? '' : 'Disabled'}</Badge>;
   return (
     <section className="settings-owner-section" data-settings-module={plugin.id}>
       <PluginSettingsCard plugin={plugin} ctx={ctx} paused={paused} unavailable={show} titlesOnly={titlesOnly} onConfigSubmit={onConfigSubmit}

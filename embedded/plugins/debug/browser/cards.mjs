@@ -125,10 +125,13 @@ function installStyle(doc, tree) {
 const finite = (v) => typeof v === 'number' && Number.isFinite(v);
 /** What a widget shows for a reading it does not have, such as every number while no app runs. */
 const NO_VALUE = '--';
+/** Fields whose value is a state id the host sends (needs-setup, off): shown as its word, Needs setup, Off. */
+const STATE_FIELDS = new Set(['handState', 'frameGovernor']);
+const stateWord = (value) => { const text = String(value); return /^[a-z]+(-[a-z]+)*$/.test(text) ? `${text[0].toUpperCase()}${text.slice(1).replace(/-/g, ' ')}` : text; };
 /** A number at a precision that suits its size; strings as they are; NO_VALUE for unknown. */
-export function formatValue(value, unit = '') {
+export function formatValue(value, unit = '', key = '') {
   if (value === null || value === undefined || value === '' || typeof value === 'number' && !Number.isFinite(value)) return NO_VALUE;
-  if (typeof value !== 'number') return String(value);
+  if (typeof value !== 'number') return STATE_FIELDS.has(key) ? stateWord(value) : String(value);
   if (unit === 's') {
     const s = Math.max(0, Math.floor(value)), h = Math.floor(s / 3600), m = Math.floor(s / 60) % 60, r = s % 60;
     return h ? `${h}h ${String(m).padStart(2, '0')}m` : m ? `${m}m ${String(r).padStart(2, '0')}s` : `${r}s`;
@@ -177,7 +180,7 @@ export function createCards(charts) {
       update(values) {
         for (const row of rows) {
           const v = values?.[row.field.key];
-          row.value.textContent = formatValue(v, row.field.unit);
+          row.value.textContent = formatValue(v, row.field.unit, row.field.key);
           row.value.className = `app-debug-value${toneClass(row.field, v)}`;
           if (values) row.chart.update({ [row.field.key]: finite(v) ? v : null }); else row.chart.clear();
         }
@@ -200,7 +203,7 @@ export function createCards(charts) {
           return { field, value };
         });
       },
-      update(values) { for (const row of rows) row.value.textContent = formatValue(values?.[row.field.key], row.field.unit); },
+      update(values) { for (const row of rows) row.value.textContent = formatValue(values?.[row.field.key], row.field.unit, row.field.key); },
       dispose() { rows = []; root?.remove(); root = null; },
     };
   }

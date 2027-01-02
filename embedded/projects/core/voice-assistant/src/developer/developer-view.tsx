@@ -91,7 +91,7 @@ function LogLine({ entry }: { entry: Entry }) {
   const { event } = entry;
   switch (event.type) {
     case 'heard': return <div style={{ color: '#8fb4ff' }}>› {event.text}</div>;
-    case 'context': return <details><summary>context ({event.context.controls.length} controls)</summary><pre style={{ whiteSpace: 'pre-wrap', margin: 0 }}>{event.text}</pre></details>;
+    case 'context': return <details><summary>Context ({event.context.controls.length} controls)</summary><pre style={{ whiteSpace: 'pre-wrap', margin: 0 }}>{event.text}</pre></details>;
     case 'model': return <div>model {Math.round(event.ms)} ms: <code>{event.output}</code></div>;
     case 'matched': return <div>fixed phrase: {event.calls.map(call => `${call.name}(${Object.entries(call.args).map(([k, v]) => `${k}=${v}`).join(', ')})`).join('; ')}</div>;
     case 'calls': return <div>calls: {event.calls.map(call => `${call.name}(${Object.entries(call.args).map(([k, v]) => `${k}=${v}`).join(', ')})`).join('; ') || 'none'}</div>;
