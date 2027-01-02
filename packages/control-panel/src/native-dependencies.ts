@@ -28,13 +28,21 @@ async function inputs(core: string) {
   const lock = await regular(path.join(core, 'tools/fetch-deps/deps.lock.json'));
   const sources = await regular(path.join(core, 'tools/fetch-deps/sources.mjs'));
   const pins = JSON.parse(lock.toString('utf8')) as Record<string, string>;
-  for (const key of ['archive:cef', 'nlohmann/nlohmann/json.hpp']) if (!/^[a-f0-9]{64}$/.test(pins[key] ?? '')) throw new Error('Core native dependency hashes are not pinned');
+  for (const key of ['archive:cef', 'archive:ffmpeg', 'nlohmann/nlohmann/json.hpp']) if (!/^[a-f0-9]{64}$/.test(pins[key] ?? '')) throw new Error('Core native dependency hashes are not pinned');
   return { revision: digest(Buffer.concat([lock, sources])), pins };
 }
 async function requiredFiles(root: string, pins: Record<string, string>): Promise<void> {
   // A shared core dependency root may resolve elsewhere; all descendants must still be plain.
   const resolved = canonicalFuturePath(root);
-  for (const relative of ['cef/cmake/FindCEF.cmake', 'cef/include/cef_version.h', 'cef/Release/libcef.dll', 'cef/Release/libcef.lib', 'nlohmann/nlohmann/json.hpp']) {
+  // FFmpeg's DLLs are delay-loaded by the host; configure needs exactly one of each library.
+  const dlls: string[] = [];
+  for (const lib of ['avcodec', 'avformat', 'avutil']) {
+    const names = await fs.readdir(path.join(resolved, 'ffmpeg/bin'));
+    const found = names.filter(name => new RegExp(`^${lib}-\\d+\\.dll$`, 'i').test(name));
+    if (found.length !== 1) throw new Error(`Pinned FFmpeg libraries are incomplete: expected one ${lib} DLL`);
+    dlls.push(`ffmpeg/bin/${found[0]}`);
+  }
+  for (const relative of ['cef/cmake/FindCEF.cmake', 'cef/include/cef_version.h', 'cef/Release/libcef.dll', 'cef/Release/libcef.lib', 'nlohmann/nlohmann/json.hpp', 'ffmpeg/include/libavcodec/avcodec.h', ...dlls]) {
     let current = resolved;
     for (const part of relative.split('/')) {
       current = path.join(current, part); const stat = await fs.lstat(current);
@@ -42,6 +50,7 @@ async function requiredFiles(root: string, pins: Record<string, string>): Promis
     }
     if (!(await fs.stat(current)).isFile()) throw new Error('Native dependency file is missing');
   }
+  if ((await regular(path.join(resolved, 'ffmpeg/.fetched-sha256'))).toString('utf8').trim() !== pins['archive:ffmpeg']) throw new Error('FFmpeg dependency does not match its pinned archive');
   if ((await regular(path.join(resolved, 'cef/.fetched-sha256'))).toString('utf8').trim() !== pins['archive:cef']) throw new Error('Browser runtime dependency does not match its pinned archive');
   const hash = createHash('sha256');
   for await (const chunk of createReadStream(path.join(resolved, 'nlohmann/nlohmann/json.hpp'))) hash.update(chunk);
@@ -125,4 +134,14 @@ export async function installNativeDependencies(core: string, workspace: string,
   await fs.rename(temporary, p.receipt);
   ctx.line('Pinned core native libraries verified and ready.');
   notifyOutputCommitted(core, workspace);
+}
+
+/** Installs the pinned core native libraries when they are stale or missing; a valid current generation is left alone. */
+export async function installMissingNativeLibraries(core: string, workspace: string, ctx: JobContext,
+  deps = { status: nativeDependencyStatus, install: installNativeDependencies }): Promise<void> {
+  const libraries = await deps.status(core, workspace);
+  if (libraries.ready) return;
+  if (libraries.blocked) throw new Error(libraries.problem ?? 'Native dependency state is blocked');
+  ctx.line('Rebuild: install pinned core native libraries…');
+  await deps.install(core, workspace, ctx);
 }

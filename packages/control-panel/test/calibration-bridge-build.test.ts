@@ -18,12 +18,14 @@ test('bridge build recipe uses verified workspace-only native dependencies and r
   const root = await temporaryDirectory(t, { prefix: 'bridge-cache' }), core = path.join(root, 'core'), workspace = path.join(root, 'user');
   const write = async (file: string, value: string | Buffer) => { await fs.mkdir(path.dirname(file), { recursive: true }); await fs.writeFile(file, value); };
   await fs.mkdir(core); await fs.mkdir(workspace);
-  const header = 'fixture checked header', lock = Buffer.from(JSON.stringify({ 'archive:cef': '1'.repeat(64), 'nlohmann/nlohmann/json.hpp': digest(header) })), sources = Buffer.from('// fixture pinned sources');
+  const header = 'fixture checked header', lock = Buffer.from(JSON.stringify({ 'archive:cef': '1'.repeat(64), 'archive:ffmpeg': '2'.repeat(64), 'nlohmann/nlohmann/json.hpp': digest(header) })), sources = Buffer.from('// fixture pinned sources');
   await write(path.join(core, 'tools/fetch-deps/deps.lock.json'), lock);
   await write(path.join(core, 'tools/fetch-deps/sources.mjs'), sources);
   const cache = nativeDependencyPaths(core, workspace), generation = 'n-ABC123', cached = path.join(cache.root, generation);
   for (const name of ['cef/cmake/FindCEF.cmake', 'cef/include/cef_version.h', 'cef/Release/libcef.dll', 'cef/Release/libcef.lib']) await write(path.join(cached, name), 'fixture');
   await write(path.join(cached, 'cef/.fetched-sha256'), '1'.repeat(64));
+  for (const name of ['include/libavcodec/avcodec.h', 'bin/avcodec-63.dll', 'bin/avformat-63.dll', 'bin/avutil-61.dll']) await write(path.join(cached, 'ffmpeg', name), 'fixture');
+  await write(path.join(cached, 'ffmpeg/.fetched-sha256'), '2'.repeat(64));
   await write(path.join(cached, 'nlohmann/nlohmann/json.hpp'), header);
   const receipt = JSON.stringify({ version: 1, core: canonicalFuturePath(core), revision: digest(Buffer.concat([lock, sources])), generation, output: nativeBinaryFingerprint(cached) });
   await write(cache.receipt, receipt);

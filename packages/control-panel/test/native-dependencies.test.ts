@@ -11,10 +11,15 @@ import { temporaryDirectory } from '@xr-build/test-runner/temp';
 
 const header = 'synthetic pinned native header';
 const headerHash = createHash('sha256').update(header).digest('hex');
+const ffmpegFiles = ['include/libavcodec/avcodec.h', 'bin/avcodec-63.dll', 'bin/avformat-63.dll', 'bin/avutil-61.dll'];
+async function writeFfmpeg(root: string) {
+  for (const file of ffmpegFiles) { await fs.mkdir(path.dirname(path.join(root, 'ffmpeg', file)), { recursive: true }); await fs.writeFile(path.join(root, 'ffmpeg', file), 'synthetic FFmpeg file'); }
+  await fs.writeFile(path.join(root, 'ffmpeg/.fetched-sha256'), 'b'.repeat(64));
+}
 async function fixture(t: TestContext) {
   const root = await temporaryDirectory(t, { prefix: 'native-dependencies' }), core = path.join(root, 'core'), workspace = path.join(root, 'user');
   const write = async (file: string, value: string | object) => { await fs.mkdir(path.dirname(file), { recursive: true }); await fs.writeFile(file, typeof value === 'string' ? value : JSON.stringify(value)); };
-  await write(path.join(core, 'tools/fetch-deps/deps.lock.json'), { 'archive:cef': 'a'.repeat(64), 'nlohmann/nlohmann/json.hpp': headerHash });
+  await write(path.join(core, 'tools/fetch-deps/deps.lock.json'), { 'archive:cef': 'a'.repeat(64), 'archive:ffmpeg': 'b'.repeat(64), 'nlohmann/nlohmann/json.hpp': headerHash });
   await write(path.join(core, 'tools/fetch-deps/sources.mjs'), '// synthetic public sources');
   await write(path.join(core, 'tools/fetch-deps/fetch-deps.mjs'), '// synthetic fetch command');
   await write(path.join(core, 'native/host/CMakeLists.txt'), '# synthetic host');
@@ -29,6 +34,7 @@ async function fixture(t: TestContext) {
     assert.deepEqual(await fs.readdir(generation), []);
     for (const file of ['cmake/FindCEF.cmake', 'include/cef_version.h', 'Release/libcef.dll', 'Release/libcef.lib']) await write(path.join(generation, 'cef', file), 'synthetic CEF file');
     await write(path.join(generation, 'cef/.fetched-sha256'), 'a'.repeat(64));
+    await writeFfmpeg(generation);
     await write(path.join(generation, 'nlohmann/nlohmann/json.hpp'), header);
   } };
   return { root, core, workspace, write, ctx, lines, calls: () => calls, generation: () => generation };
