@@ -1816,7 +1816,7 @@ static void testSharedDataFolder() {
   std::filesystem::remove_all(root, ec);
 }
 
-// Video recording on FFmpeg. Pictures are read back through the shipped ffprobe and ffmpeg, the same programs the panel runs.
+// Video recording on FFmpeg. Pictures are read back through the shipped ffprobe and ffmpeg.
 static std::wstring toolPath(const wchar_t* name) {
   wchar_t exe[MAX_PATH];
   GetModuleFileNameW(nullptr, exe, MAX_PATH);

@@ -136,7 +136,7 @@ endif()
 set(HOST_OUT "$<TARGET_FILE_DIR:app-host>")
 COPY_FILES(app-host "${CEF_BINARY_FILES}" "${CEF_BINARY_DIR}" "${HOST_OUT}")
 COPY_FILES(app-host "${CEF_RESOURCE_FILES}" "${CEF_RESOURCE_DIR}" "${HOST_OUT}")
-# FFmpeg's libraries and the two programs the panel runs (a clip's check and a saved clip's decode) sit together beside the host: a program finds
+# FFmpeg's libraries and the two programs shipped with them sit together beside the host: a program finds
 # the libraries in its own folder, whatever folder or PATH it is started from. The licence and the source notice go in `ffmpeg/`. This is
 # a target that runs on every build, since LINK_DEPENDS is honoured only by the Ninja and Makefile generators and a changed notice must
 # reach the packaged folder under Visual Studio as well.
