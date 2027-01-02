@@ -96,7 +96,7 @@ test('check refuses a number outside the slider range and one that is not a numb
   const app = new SimulatedApp('customize');
   const result = check(app, ['set_value', { control: 'size', value: 15 }], ['set_value', { control: 'size', value: 'lots' }]);
   assert.deepEqual(result.refused.map(r => r.code), ['out-of-range', 'bad-value']);
-  assert.match(result.refused[0].reason, /15 is outside 1 to 10/);
+  assert.equal(result.refused[0].reason, 'Size goes up to 10');
 });
 
 test('a change up or down moves from the current value and stays inside the range', () => {
