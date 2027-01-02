@@ -411,7 +411,7 @@ export class Panel {
   acquireCapture(label: string): () => void {
     return this.captureRegistry.acquire(label, () => this.handSessions.busy || this.preparingNativeRun || this.preparingPreview || this.runner.busy || this.restartPending || this.changingPlugins || this.maintainingCache || this.pluginConsumers > 0 || this.settingsWritesBusy() || this.jobs.active().length > 0);
   }
-  private readonly diagnosticScope = new AsyncLocalStorage<{ owner: object; signal?: AbortSignal }>();
+  private readonly diagnosticScope = new AsyncLocalStorage<{ owner: object; signal?: AbortSignal; cutoff?: AbortSignal }>();
   private diagnosticOwner: object | null = null;
   /** The browser the running Debug test was started from, where its Browser launches open; null when it could not be read. */
   private diagnosticBrowser: string | null = null;
@@ -438,9 +438,9 @@ export class Panel {
     };
   }
   get debugTestHeld(): boolean { return this.diagnosticOwner !== null; }
-  withTestCapture<T>(operation: () => T, signal?: AbortSignal): T {
+  withTestCapture<T>(operation: () => T, signal?: AbortSignal, cutoff?: AbortSignal): T {
     if (!this.diagnosticOwner) throw new HttpError(409, 'Test ownership ended');
-    return this.diagnosticScope.run({ owner: this.diagnosticOwner, signal }, operation);
+    return this.diagnosticScope.run({ owner: this.diagnosticOwner, signal, cutoff }, operation);
   }
   /** A Debug test asked this headset Run to skip XR Build Dev so it can measure the manual Meta Browser lane. Every headset Run request sets it, so it never outlives the test that held it. */
   private metaBrowserOnly = false;
@@ -3111,7 +3111,7 @@ export class Panel {
   recordingsUserRoot?: string;
   /** Gives a Debug test a fresh private folder in its own result for media; set by the server, which owns the archive. */
   debugMedia: ((label: string) => Promise<string>) | null = null;
-  private videoProbe: { ended: AbortController; done: Promise<unknown>; cutoff?: AbortSignal } | null = null;
+  private videoProbe: { ended: AbortController; done: Promise<unknown> } | null = null;
   /** What a probe the test ended had done, for the saved log, since its request was given up before it could answer. */
   private videoNotes = new Map<object, { lines: string[]; unconfirmed: boolean }[]>();
   /**
@@ -3123,10 +3123,10 @@ export class Panel {
     const owner = this.testLaunchOwner(), shot = this.headsetShot, media = this.debugMedia;
     if (!owner || !media) throw new HttpError(409, 'The Quest video probe runs only inside its Debug test');
     if (this.videoProbe) throw new HttpError(409, 'A video probe is already running');
-    const testEnd = this.diagnosticScope.getStore()?.signal, ended = new AbortController(), watch = setInterval(() => { if (this.diagnosticOwner !== owner || this.headsetShot !== shot) ended.abort(); }, 500);
+    const testEnd = this.diagnosticScope.getStore()?.signal, cutoff = this.diagnosticScope.getStore()?.cutoff, ended = new AbortController(), watch = setInterval(() => { if (this.diagnosticOwner !== owner || this.headsetShot !== shot) ended.abort(); }, 500);
     for (const source of [gone, testEnd]) { source?.addEventListener('abort', () => ended.abort(), { once: true }); if (source?.aborted) ended.abort(); }
     const done = runVideoProbe({ link: () => shot && { adb: shot.link.adb, serial: shot.serial }, media,
-      tools: async () => { const host = await resolvedHostFreshness(this.repo, this.workspace); return host.exists ? path.dirname(host.exe) : null; }, signal: ended.signal, cutoff: () => this.videoProbe?.cutoff }, body)
+      tools: async () => { const host = await resolvedHostFreshness(this.repo, this.workspace); return host.exists ? path.dirname(host.exe) : null; }, signal: ended.signal, cutoff: () => cutoff }, body)
       .finally(() => { clearInterval(watch); this.videoProbe = null; });
     this.videoProbe = { ended, done };
     // An outcome belongs to the test that started the probe: one that arrives after that test's result closed is dropped, never given to the next run or lane.
@@ -3138,7 +3138,6 @@ export class Panel {
   async settleVideoProbe(signal: AbortSignal): Promise<{ lines: string[]; unconfirmed: boolean }> {
     const probe = this.videoProbe;
     if (probe) {
-      probe.cutoff = signal;
       probe.ended.abort();
       const late = new Promise<'late'>(resolve => signal.aborted ? resolve('late') : signal.addEventListener('abort', () => resolve('late'), { once: true }));
       if (await Promise.race([probe.done.then(() => 'done' as const, () => 'done' as const), late]) === 'late') return { lines: ['Video probe: cleanup not confirmed before the time limit; its recording may still be running'], unconfirmed: true };

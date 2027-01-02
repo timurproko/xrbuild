@@ -884,7 +884,7 @@ export function createServer(opts: ServerOptions = {}): PanelServer {
       res.setHeader('vary', 'Origin');
     }
     const dispatch = () => route(req, res);
-    handlers.set(req, (debugTests.ownsRequest(req) ? panel.withTestCapture(dispatch, debugTests.launchSignal) : dispatch()).catch((e: unknown) => {
+    handlers.set(req, (debugTests.ownsRequest(req) ? panel.withTestCapture(dispatch, debugTests.launchSignal, debugTests.launchCutoff) : dispatch()).catch((e: unknown) => {
       const status = e instanceof HttpError ? e.status : 500;
       if (status >= 500) log(`[http] ${req.method} ${req.url}: ${(e as Error).stack ?? e}`);
       if (res.headersSent) return res.end();

@@ -74,6 +74,8 @@ export class DebugTests {
   private readonly ports: Ports;
   private active: CheckRun | null = null;
   launchSignal?: AbortSignal;
+  /** The Play clock's cleanup cutoff, handed to what a test's requests start, so nothing they started sends to a device after it. */
+  launchCutoff?: AbortSignal;
   /** Headset setup's rows as its last read named them, for the names a page draws before its first read. */
   private setupNames: { id: string; label: string }[] | null = null;
   private cancel: AbortController | null = null;
@@ -161,9 +163,9 @@ export class DebugTests {
       const run: CheckRun = { ...selection, appLabel:exe ? path.basename(exe.file) : !app ? 'Cameras' : undefined, id: randomUUID(), build, start: started, status:'Running', outcome:'running', current:null, completed:[], prompt:null, instruction:'Starting the test.', attempt:1, files:[], shareableLog:true };
       await until(play.save, () => this.ports.archive.begin(run, play.save));
       const cancel = new AbortController(); this.active = run; this.cancel = cancel; this.leaseHeader = randomUUID(); this.saveError = null;
-      this.launchSignal = AbortSignal.any([cancel.signal, play.work]);
+      this.launchSignal = AbortSignal.any([cancel.signal, play.work]); this.launchCutoff = play.cleanup;
       this.work = this.execute(run, exe?.file ?? null, cancel.signal, play).catch(error => { this.recovered = null; this.saveError = 'Could not save the finalized report.'; this.ports.log(`${this.saveError} ${(error as Error).message}`); }).finally(async () => {
-        this.respond = null; this.next = null; this.leaseHeader = null; this.launchSignal = undefined; this.cancel = null; this.active = null;
+        this.respond = null; this.next = null; this.leaseHeader = null; this.launchSignal = undefined; this.launchCutoff = undefined; this.cancel = null; this.active = null;
         try { await lease!.release(); } finally { release!(); this.ports.changed(run.id); }
       });
       return run;

@@ -141,3 +141,19 @@ test('settling before the result closes ends a running probe and waits for its S
     } finally { release(); }
   });
 });
+
+test('a cleanup window the engine already used up, with settle never reached, still stops the probe from sending anything to the Quest', async t => {
+  await fixture(t, async (panel, quest) => {
+    const release = panel.acquireTestCapture(), testEnd = new AbortController(), cleanup = new AbortController();
+    try {
+      const running = panel.withTestCapture(() => panel.screenshotService.probeHeadsetVideo(ask(panel)), testEnd.signal, cleanup.signal);
+      while (!recordingSeen(quest)) await new Promise(resolve => setTimeout(resolve, 20));
+      cleanup.abort(); testEnd.abort();
+      const sent = quest.calls.length, result = await running;
+      assert.equal(quest.calls.length, sent, 'no command reaches the Quest once the cutoff has passed');
+      assert.equal(stops(quest), 0);
+      assert.equal(result.unresolved, true);
+      assert.equal(quest.recording, true, 'the recording is left alone and named unconfirmed');
+    } finally { release(); }
+  });
+});
