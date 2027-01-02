@@ -210,6 +210,21 @@ export class TestArchive {
     }
     return this.cached.runs.filter(run => run.finalized! >= Date.now() - keepMs);
   }
+  /**
+   * The recording folder of the newest Camera recording result that still holds one, which the Turn wait and Tracker
+   * tuning tests replay; null when no result keeps one.
+   */
+  async recording(): Promise<string | null> {
+    for (const run of await this.history()) {
+      if (run.check !== 'record' || run.outcome !== 'recorded') continue;
+      const folder = this.folder(run);
+      for (const entry of await entriesOf(folder)) {
+        const recording = path.join(folder, entry.name);
+        if (entry.isDirectory() && entry.name.endsWith('-recording') && (await entriesOf(recording)).length) return recording;
+      }
+    }
+    return null;
+  }
   private async listFiles(folder: string) {
     const files: RunFile[] = [];
     for (const entry of await entriesOf(folder)) if (entry.isFile() && knownFile(entry.name)) files.push({ id: `local-${files.length + 1}`, name: entry.name });

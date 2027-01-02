@@ -1,4 +1,4 @@
-// The tune check's reading of what `bench:hands turn`, `fresh` and `sweep --latency-variants` print: one verdict line per
+// The Tracker tuning tests' reading of what `bench:hands fresh` and `sweep --latency-variants` print: one verdict line per
 // tracker setting, kept apart from engine.mjs because it only reads tables and result files (docs/pc-checks.md).
 
 export const ENGINE_NAMES = { tensorrt: 'TensorRT', cuda: 'CUDA' };
@@ -38,7 +38,7 @@ export const tensorrtGaps = runs => tensorrtState(runs.map(r => ({ engine: r.eng
 const engineOrder = ran => (ran === true ? ['TensorRT', 'CUDA'] : ['CUDA', 'TensorRT']);
 
 /**
- * The verdict of an off/on comparison table (turn or fresh): the primary engine's own verdict column decides. Resolves
+ * The verdict of an off/on comparison table: the primary engine's own verdict column decides. Resolves
  * to `{ decision, text }`; `column` names the verdict column, `change` the words after "change".
  */
 function comparisonVerdict({ setting, table, verdictColumn, change, keep, order, unavailable }) {
@@ -86,25 +86,26 @@ function sweepVerdict({ setting, variants, change, keep, sweeps, order }) {
 }
 
 /**
- * The verdict lines of the tune check, one per setting, ending with the TensorRT line. `turn` and `fresh` are
- * `{ table }` or `{ unavailable }`; `sweeps` maps an engine name to `{ rows }` or `{ unavailable }`; `runs` are every finished
- * run's `{ engine, notes }`. `drops` is a sentence on the shipped settings' hand drops for the two comparisons that do not count them.
+ * The verdict lines of a Tracker tuning test, one per setting it compared, then, when any run asked for TensorRT, whether
+ * the hand models ran on it. `fresh` is `{ table }` or `{ unavailable }`; `sweeps` maps an engine name to `{ rows }` or
+ * `{ unavailable }`; either is left out by a test that does not compare it. `runs` are every finished run's `{ engine, notes }`.
  */
-export function tuneVerdicts({ turn, fresh, sweeps, runs }) {
+export function tuneVerdicts({ fresh, sweeps, runs }) {
   const state = tensorrtState(runs);
   const order = engineOrder(state.ran);
-  const baseline = order.map(name => sweeps[name]?.rows?.filter(r => r.name === 'baseline')).find(rows => rows?.length);
-  const drops = baseline
-    ? `Hand drops are not counted in this replay; in the sweep the shipped settings drop the hand ${baseline.map(r => `${r.drops} times at ${r.rate} fps`).join(', ')} (in brackets: drops after a pass of 50 ms or more).`
-    : 'Hand drops are not counted in this replay, and no sweep finished to count them.';
-  const withDrops = (line, comparison) => (comparison.unavailable ? line : `${line} ${drops}`);
-  const sweep = (setting, variants, change, keep) => sweepVerdict({ setting, variants, change, keep, sweeps, order });
-  return [
-    withDrops(comparisonVerdict({ setting: 'turnWait', table: turn.table, unavailable: turn.unavailable, verdictColumn: 'Wait helps', change: 'turn it on', keep: 'leave it off', order }), turn),
-    withDrops(comparisonVerdict({ setting: 'freshFrames', table: fresh.table, unavailable: fresh.unavailable, verdictColumn: 'Setting helps', change: 'turn it on', keep: 'leave it off', order }), fresh),
-    sweep('second-hand search interval', ['search-every-10'], 'look for a second hand every 10th pass instead of every 3rd', 'every 3rd pass'),
-    sweep('depth sample', ['depth-box-0.5'], 'depth box scale 0.5 instead of 0.25', 'depth box scale 0.25'),
-    sweep('smoothing', ['filter-1.5-40-3', 'filter-pass-through'], 'lighter One Euro filter instead of 1.0 / 5.0 / 1.0', 'One Euro 1.0 / 5.0 / 1.0'),
-    `Hand models ran on TensorRT: ${state.text}`,
-  ];
+  const lines = [];
+  if (fresh) {
+    const line = comparisonVerdict({ setting: 'freshFrames', table: fresh.table, unavailable: fresh.unavailable, verdictColumn: 'Setting helps', change: 'turn it on', keep: 'leave it off', order });
+    lines.push(fresh.unavailable ? line : `${line} Hand drops are not counted in this replay; the Tracker tuning sweep tests count them.`);
+  }
+  if (sweeps) {
+    const sweep = (setting, variants, change, keep) => sweepVerdict({ setting, variants, change, keep, sweeps, order });
+    lines.push(
+      sweep('second-hand search interval', ['search-every-10'], 'look for a second hand every 10th pass instead of every 3rd', 'every 3rd pass'),
+      sweep('depth sample', ['depth-box-0.5'], 'depth box scale 0.5 instead of 0.25', 'depth box scale 0.25'),
+      sweep('smoothing', ['filter-1.5-40-3', 'filter-pass-through'], 'lighter One Euro filter instead of 1.0 / 5.0 / 1.0', 'One Euro 1.0 / 5.0 / 1.0'),
+    );
+  }
+  if (runs.some(r => r.engine === 'tensorrt')) lines.push(`Hand models ran on TensorRT: ${state.text}`);
+  return lines;
 }
