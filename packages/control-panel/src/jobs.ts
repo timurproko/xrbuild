@@ -467,7 +467,7 @@ export class JobRunner extends EventEmitter {
     return null;
   }
 
-  /** The active job with the same action, which a repeated request attaches to. */
+  /** The active job of this action key, if any: a repeat of the same request attaches to it. */
   private duplicateOf(key: string): Job | undefined {
     return this.active().find(job => this.work.get(job.id)?.key === key);
   }

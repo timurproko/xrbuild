@@ -52,7 +52,7 @@ export const run = defineFeature<RunRoutePorts>('run', (ports, route) => [
     const current = ports.previewProjection();
     if (!current || !current.fullscreen || scopeRoute !== current.route || token !== current.token || session !== current.session)
       throw new HttpError(409, 'fullscreen preview scope is not active');
-    try { await ports.runner.closePreview(); }
+    try { await ports.runner.closePreview(() => ports.stopOwnedRun()); }
     catch (error) { throw new HttpError(409, (error as Error).message); }
     ports.releasePreviewProjection(current);
     sendJson(res, 200, { closed: true });
@@ -87,7 +87,7 @@ export const run = defineFeature<RunRoutePorts>('run', (ports, route) => [
   route('POST', 'run/stop-owned', 'independent', false, async ({ req, res }) => {
     const body = await readJson<{ projectId?: unknown; startedMs?: unknown }>(req), current = ports.runner.state();
     if (!Number.isFinite(body.startedMs) || !body.projectId || body.projectId !== current.projectId || body.startedMs !== current.startedMs || current.phase === 'idle') throw new HttpError(409, 'The measured run is no longer active');
-    await ports.stopRun();
+    await ports.stopOwnedRun();
     sendJson(res, 200, ports.runner.state());
     return HANDLED;
   }),

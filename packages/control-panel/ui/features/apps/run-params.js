@@ -100,4 +100,4 @@ export { settingsManifestFor, setGovernorTuningLive, pointerChoices } from './ru
 export { FOLLOW_RENDERING, appSettingRun, headsetRender, headsetRenderValues, headsetUnsavedRender, holdLayerRefresh } from './run-params/rendering-model.js';
 export { wireNumberSlider, clearAppSettingError, currentNumberValue, restoreNumberSlider, discardNumberEdit, renderSettingsRollback, syncNumberSlider, restoreAppSettingsFields, hasAppSettingSlider } from './run-params/number-sliders.js';
 export { settingsHost, showSettings, focusIn, giveFocusBack, settingsFocus, dropSettings, redrawSettingsCard, refreshSettings } from './run-params/settings-card.js';
-export { previewTokenKey, startManagedRun, stopManagedRun, vscodeLink } from './run-params/managed-run.js';
+export { assertPressLive, press, previewTokenKey, startManagedRun, stopManagedRun, vscodeLink, withAttempt } from './run-params/managed-run.js';

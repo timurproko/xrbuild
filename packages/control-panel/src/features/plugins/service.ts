@@ -255,6 +255,9 @@ export class PluginServices {
     await within(scan.work, remaining, 'Plugin discovery').catch(refuse);
   }
 
+  /** Ends when the scan running now ends, whatever its outcome; at once when none runs. */
+  scanSettled(): Promise<void> { return this.servicesSync ? this.servicesSync.work.then(() => {}, () => {}) : Promise.resolve(); }
+
   checkPluginServices(force: boolean, readiness?: Promise<ServiceReadiness>, timing?: HeadsetRunTiming): ServicesSync | null {
     if (this.host.disposing()) return null;
     if (this.servicesSync) return this.servicesSync;

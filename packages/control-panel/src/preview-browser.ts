@@ -27,6 +27,8 @@ export interface PreviewLaunch {
   window?: (pid: number, device: string, signal?: AbortSignal) => Promise<PreviewWindowPlace>;
   /** Hears the details of a refused or early-ended launch, for the panel's log (never for the page). */
   log?: (line: string) => void;
+  /** The caller's own failure summary carries the early exit's full detail, so the diagnostic line names only the exit. */
+  summarized?: boolean;
   execute?: typeof execFile;
   start?: typeof spawn;
   /** The folder the browser's profile is made in and old profiles are removed from; the system temp folder by default. */
@@ -35,8 +37,10 @@ export interface PreviewLaunch {
 const WINDOW_DEADLINE_MS = 15_000;
 // Any program name: the requesting browser may be Edge, Brave, Vivaldi or a Firefox build, and a relaunched copy keeps the profile.
 // Their open files keep the profile until they have exited, so the script waits for that (at most 10 seconds).
-const END_PROFILE_BROWSERS = '$ids = @(Get-CimInstance Win32_Process | Where-Object { $_.ProcessId -ne $PID -and $_.CommandLine -and $_.CommandLine.Contains($env:XRB_PREVIEW_PROFILE) } | ForEach-Object { $_.ProcessId }); ' +
-  'if ($ids.Count) { Stop-Process -Id $ids -Force -ErrorAction SilentlyContinue; Wait-Process -Id $ids -Timeout 10 -ErrorAction SilentlyContinue }';
+// It ends with a second read: a process still naming the profile after the wait exits 3, and a read that failed exits 4.
+const END_PROFILE_BROWSERS = "$ErrorActionPreference = 'Stop'; try { $named = { @(Get-CimInstance Win32_Process | Where-Object { $_.ProcessId -ne $PID -and $_.CommandLine -and $_.CommandLine.Contains($env:XRB_PREVIEW_PROFILE) } | ForEach-Object { $_.ProcessId }) }; " +
+  '$ids = & $named; if ($ids.Count) { Stop-Process -Id $ids -Force -ErrorAction SilentlyContinue; Wait-Process -Id $ids -Timeout 10 -ErrorAction SilentlyContinue }; ' +
+  'if ((& $named).Count) { exit 3 } } catch { exit 4 }';
 const END_PROFILE_DEADLINE_MS = 30_000;
 /** A preview's browser profile: `xr-build-preview-<uuid>` below the profile root. */
 const PROFILE_NAME = /^xr-build-preview-[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
@@ -177,10 +181,10 @@ export async function launchPreviewBrowser(url: string, requester: PreviewReques
     await ownedPreviews.get(child);
   } catch (error) { endBrowser(child, execute); throw error; }
   const waited = await waitForWindow(child, wanted ?? '', launch, window);
-  if (waited.kind === 'stopped' || (waited.kind === 'exit' && launch.current?.() === false)) { endBrowser(child, execute); throw new Error('The preview was stopped'); }
+  if (waited.kind === 'stopped' || (waited.kind === 'exit' && launch.current?.() === false)) { endBrowser(child, execute); throw new Error('The launch was stopped'); }
   if (waited.kind === 'exit') {
     const detail = await Promise.race([closed, new Promise<string>(resolve => setTimeout(() => resolve(exitDetail(child, child.exitCode, child.signalCode)), 500).unref())]);
-    launch.log?.(`Browser ended before its window appeared: ${detail}`);
+    launch.log?.(`Browser ended before its window appeared: ${launch.summarized ? shortExit(child, child.exitCode, child.signalCode) : detail}`);
     throw misplaced(label, `the browser exited before its window appeared (${shortExit(child, child.exitCode, child.signalCode)})`, 'preview-window-closed', detail, primary ? 'Try again.' : undefined);
   }
   const place = waited.place;
@@ -236,7 +240,7 @@ function openPreviewWindow(url: string, requester: PreviewRequester, device: str
       const executable = resolved?.executable?.trim(), box = previewScreenBox(resolved?.screens, device);
       if (error?.killed) return reject(new HttpError(409, `Finding the requesting browser took longer than ${LOCATE_DEADLINE_MS / 1000} seconds. Try again.`, { reason: 'preview-browser-timeout' }));
       if (error || !executable || !box) return reject(missing && !error ? missing() : new Error('cannot identify the requesting browser executable or display'));
-      if (launch.current?.() === false) return reject(new Error('The preview was stopped'));
+      if (launch.current?.() === false) return reject(new Error('The launch was stopped'));
       const kind = await browserEngine(executable);
       if (!kind) return reject(new HttpError(409, `${path.basename(executable)} asked for the Browser preview, but it is not a browser, so nothing was started.`, { reason: 'preview-not-browser' }));
       // Said once per launch: the apps XR Build starts inherit its rights, and the browser keeps them too.
@@ -254,6 +258,8 @@ function openPreviewWindow(url: string, requester: PreviewRequester, device: str
         // Counted as this panel's own before its folder exists, so no launch's clean-up removes it before the browser names it.
         ownProfiles.add(profile);
         try { await engine.prepare?.(profile); } catch (error) { ownProfiles.delete(profile); throw error; }
+        // Stop can come while the profile is prepared: no browser is started for a launch that is over.
+        if (launch.current?.() === false) { void trackProfileCleanup(removePreviewProfile(profile, execute, launch.log)); return reject(new Error('The launch was stopped')); }
         // Hiding a GUI subprocess leaves Chromium's DWM surface blank even though its WebGL page is running.
         const child = start(executable, engine.args(profile, kind === 'chromium' ? 'about:blank' : url, { left, top, width, height }, fullscreen), { detached: true, stdio: engine.stdio, windowsHide: false });
         // A program that cannot be started reports it as an 'error' event, which nobody hears unless it is awaited here.
@@ -275,7 +281,7 @@ function openPreviewWindow(url: string, requester: PreviewRequester, device: str
         }).on('error', () => {});
         child.once('exit', () => {
           keep(partial);
-          void removePreviewProfile(profile, execute, launch.log);
+          void trackProfileCleanup(removePreviewProfile(profile, execute, launch.log));
         });
         if (kind === 'chromium' && child.stdio?.[3] && child.stdio?.[4]) {
           const bound = bindPreview(child.stdio[3] as Writable, child.stdio[4] as Readable, url);
@@ -298,9 +304,28 @@ function openPreviewWindow(url: string, requester: PreviewRequester, device: str
  * that process behind with the same profile: it is ended and waited for first. A profile that still cannot be removed is
  * reported in one log line and left for a later launch.
  */
+const profileCleanups = new Set<Promise<void>>();
+function trackProfileCleanup(work: Promise<void>): void {
+  const tracked = work.catch(() => {}).finally(() => { profileCleanups.delete(tracked); });
+  profileCleanups.add(tracked);
+}
+/** Ends when every preview browser's process cleanup and profile removal started so far has ended; Stop joins it. */
+export async function previewProfileCleanupsSettled(): Promise<string[]> {
+  while (profileCleanups.size) await Promise.all([...profileCleanups]);
+  const failures = profileCleanupFailures.splice(0);
+  return failures;
+}
+/** Profiles whose browser processes a finished cleanup could not confirm ended; the next Stop reports them once. */
+const profileCleanupFailures: string[] = [];
+
 async function removePreviewProfile(profile: string, execute: typeof execFile, log?: (line: string) => void): Promise<void> {
-  await new Promise<void>(resolve => execute('powershell.exe', ['-NoProfile', '-NonInteractive', '-Command', END_PROFILE_BROWSERS],
-    { windowsHide: true, timeout: END_PROFILE_DEADLINE_MS, env: { ...process.env, XRB_PREVIEW_PROFILE: profile } }, () => resolve()));
+  // A query that failed or timed out says nothing about the browser's processes: it is reported, never read as "none left".
+  const queryFailed = await new Promise<boolean>(resolve => execute('powershell.exe', ['-NoProfile', '-NonInteractive', '-Command', END_PROFILE_BROWSERS],
+    { windowsHide: true, timeout: END_PROFILE_DEADLINE_MS, env: { ...process.env, XRB_PREVIEW_PROFILE: profile } }, (error) => resolve(!!error)));
+  if (queryFailed) {
+    const failure = `the browser processes of profile ${path.basename(profile)} (the process query failed or a process still named the profile, so none could be confirmed ended)`;
+    profileCleanupFailures.push(failure); log?.(`[panel] ${failure}`);
+  }
   try {
     const left = await removeHeldFolder(profile);
     if (left) log?.(`Browser profile ${path.basename(profile)} not removed (${left.reason}); the next Browser launch removes it`);

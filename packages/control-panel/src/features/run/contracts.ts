@@ -13,6 +13,7 @@ import type { AdmittedRunSettings, RunSettingsReceipt } from '../../run-operatio
 import type { HeadsetLaunch } from '../../headset-adb.ts';
 import type { HeadsetGatewayListener, HeadsetRuntimeIdentity } from '../../headset-runtime-gateway.ts';
 import type { PreparedHeadsetDev } from '../../headset-dev-prewarm.ts';
+import type { Launch } from './launch-sequence.ts';
 
 /** The preview a fullscreen or headset page is bound to: the routes check its scope and change it in place. */
 export interface PreviewScope {
@@ -45,6 +46,8 @@ export interface RunRoutePorts {
   liveHands(): Pick<LiveHands, 'envelope' | 'acknowledge'> | null;
   /** Stop the run and the work its preview and headset left behind, then end the run's scope. */
   stopRun(): Promise<void>;
+  /** Stop of the run a measurement checked: it leaves a launch that has started nothing alone. */
+  stopOwnedRun(): Promise<void>;
   /** The launch of a project's browser preview or Run. The launch adapter in this feature calls it once the projects feature has normalized the project id. */
   launchCore(p: Project, action: LaunchAction, req: IncomingMessage, res: ServerResponse): Promise<boolean>;
 }
@@ -71,6 +74,8 @@ export interface RunOptions extends RunAdmission {
   hostLaunch?: HostLaunchOptions;
   /** The Build platform whose version this run shows (a run started from Build). */
   versionFrom?: string;
+  /** The launch this Run belongs to, when the door already took its lock. */
+  launch?: Launch;
 }
 
 export type WarmHeadsetTransport = {

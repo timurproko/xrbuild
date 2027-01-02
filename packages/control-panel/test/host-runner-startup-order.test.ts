@@ -144,7 +144,7 @@ for (const c of CASES) {
     const trace = await startupRun(t, c, process.env.XRB_STARTUP_BUILD ?? 'head');
     if (process.env.XRB_STARTUP_TRACE_DIR) await fs.writeFile(path.join(process.env.XRB_STARTUP_TRACE_DIR, `${trace.build}-${c.name}.json`), JSON.stringify(trace, null, 1));
     assert.equal(trace.phaseAtStop, 'starting', 'Stop is sent while the panel reads starting');
-    assert.equal(trace.outcome, 'rejected: Native launch was cancelled', 'the start is cancelled, not answered');
+    assert.equal(trace.outcome, 'rejected: The launch was stopped', 'the start is cancelled, not answered');
     assert.ok(!trace.states.includes('running'), 'no Running transition happens during the cancelled start');
     assert.equal(trace.final, 'idle');
     assert.equal(trace.aliveWhenStopReturned, false, 'Stop returns only after the host process is gone');

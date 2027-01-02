@@ -2,6 +2,7 @@
 // XR Build control panel: a local server (127.0.0.1 only) with a browser UI for the
 // projects in the user's workspace (projects/<section>/<project>): settings, web and package builds, runs on the
 // display, live status and debug views. Start: start.vbs (no console) or `pnpm panel`.
+import { launchPlatformOf, LaunchStopped } from './features/run/launch-sequence.ts';
 import { uiRevision } from './ui-revision.ts';
 import { IMMUTABLE_CACHE, revisionRoute, revisionedDocument } from './ui-revision-path.ts';
 import { frontSupervisor, handleFrontLifetime, hiddenNodeInvocation } from './panel-front-lifecycle.ts';
@@ -638,7 +639,18 @@ export function createServer(opts: ServerOptions = {}): PanelServer {
     if (!['GET', 'HEAD', 'OPTIONS'].includes(method) && url.pathname.startsWith('/api/') && !passiveRequest) {
       const done = panel.personRequestStarted();
       res.once('close', done);
-      if (!/^\/api\/jobs\/[1-9]\d*\/cancel$/.test(url.pathname)) await panel.yieldBackground();
+      // A Play press is known to the launch lock from here, so a Stop that comes before its door cancels it.
+      // A second press is refused here, before any wait; Stop cancels every press still on its way and is itself never held behind background work.
+      // Each path segment is decoded as the router decodes it. Stop is recognized by the route the router matched; a Play by its decoded project route and action.
+      const parts = url.pathname.split('/').filter(Boolean).map(part => { try { return decodeURIComponent(part); } catch { return part; } });
+      const dispatched = `/${parts.join('/')}`, platform = routeMatch?.route.path.startsWith('projects/') ? launchPlatformOf(method, parts) : null;
+      const stopsLaunch = routeMatch?.route.path === 'run/stop', stopsOwned = routeMatch?.route.path === 'run/stop-owned';
+      // Owned Stop checks its run identity first: a stale one cancels no pending Play.
+      if (stopsLaunch) panel.launches.cancelWaiting();
+      if (platform) res.once('close', panel.launches.expect(req, platform, parts.slice(2, -1).join('/')));
+      if (!stopsLaunch && !stopsOwned && !/^\/api\/jobs\/[1-9]\d*\/cancel\/?$/.test(dispatched)) await panel.yieldBackground();
+      // A Play Stop cancelled while it waited is answered as stopped, not by what a later lookup would say.
+      panel.launches.throwIfCancelled(req);
     }
     projectRequestTiming.set(req, { received, wall: receivedWall, backgroundThrough: performance.now() });
 
@@ -655,7 +667,7 @@ export function createServer(opts: ServerOptions = {}): PanelServer {
     if (routeMatch) {
       const pending = await panelRouteDispatcher.prepare(routeMatch.route, method, {
         wait: allowStale => waitForPluginRead(res, { allowStale, afterDiscovery: allowStale && url.searchParams.has('afterDiscovery') }),
-        synchronize: () => panel.synchronizePluginServices(true),
+        synchronize: () => { const sync = panel.synchronizePluginServices(true); panel.launches.joinScan(req, panel.pluginScanSettled()); return sync; },
       });
       if (pending === null) return;
       discoveryPending = pending;
@@ -883,7 +895,13 @@ export function createServer(opts: ServerOptions = {}): PanelServer {
       res.setHeader('vary', 'Origin');
     }
     const dispatch = () => route(req, res);
-    handlers.set(req, (debugTests.ownsRequest(req) ? panel.withTestCapture(dispatch, debugTests.launchSignal) : dispatch()).catch((e: unknown) => {
+    handlers.set(req, (debugTests.ownsRequest(req) ? panel.withTestCapture(dispatch, debugTests.launchSignal) : dispatch()).catch(async (raised: unknown) => {
+      // A Play Stop cancelled is answered as stopped, whichever later step refused it, and only once the plugin scan it may have started is over.
+      const cancelled = panel.launches.isCancelled(req);
+      // The scan this request joined, not whichever scan is current now.
+      if (cancelled) await panel.launches.scanOf(req);
+      const e = cancelled && !(raised instanceof LaunchStopped) ? new LaunchStopped() : raised;
+      panel.launches.refused(req, e);
       const status = e instanceof HttpError ? e.status : 500;
       if (status >= 500) log(`[http] ${req.method} ${req.url}: ${(e as Error).stack ?? e}`);
       if (res.headersSent) return res.end();

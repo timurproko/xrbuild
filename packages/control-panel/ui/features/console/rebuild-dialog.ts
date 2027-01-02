@@ -653,12 +653,14 @@ async function followJobStatus(safe: string, started: RebuildJob, options: JobIn
   const deadline = Date.now() + 30 * 60_000;
   while (Date.now() < deadline) {
     await new Promise((resolve) => setTimeout(resolve, 500));
+    if (options.retired?.()) return null;
     try {
       const response = await fetch(new URL('/api/jobs', safe), {cache: 'no-store'});
       const body = await response.json().catch(() => ({}));
       if (!response.ok) throw new Error(body.error || `${label} status failed (${response.status})`);
       const job: RebuildJob | undefined = body.jobs?.find((candidate: RebuildJob) => candidate.id === started.id);
       if (!job) continue;
+      if (options.retired?.()) return null;
       if (options.quiet && job.state === 'failed' && !job.cancelled && !progress.open) progress.show(job);
       else if (job.state === 'failed' && !job.cancelled && !progress.open) toast({ id: 'maintenance-progress-failed', title: `${label} needs attention`,
         message: jobFailureMessage(job), tone: 'err', action: { label: 'Show log', onClick: () => panelDocument()!.xrbConsole?.showJob(job.id) } });
@@ -690,6 +692,7 @@ async function followJobStatus(safe: string, started: RebuildJob, options: JobIn
         return job;
       }
     } catch (error) {
+      if (options.retired?.()) return null;
       if (panelDocument()?.xrbPanelRestarting || (error as Error | undefined)?.message === 'The panel is restarting') { progress.close({ restart: false }); return null; }
       const message = error instanceof Error ? error.message : String(error);
       if (progress.open) progress.render(started, message);
@@ -697,6 +700,7 @@ async function followJobStatus(safe: string, started: RebuildJob, options: JobIn
       return null;
     }
   }
+  if (options.retired?.()) return null;
   const message = `The ${label.toLowerCase()} is taking longer than expected.`;
   if (progress.open) progress.render(started, message);
   else progressNotice(`${label} needs attention`, message);

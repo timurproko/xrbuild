@@ -7,8 +7,9 @@ import path from 'node:path';
 import { PassThrough } from 'node:stream';
 import test from 'node:test';
 import { onTeardown, temporaryDirectory } from '@xr-build/test-runner/temp';
-import { launchPreviewBrowser, removeOldPreviewProfiles, scrubbedBrowserLine } from '../src/preview-browser.ts';
+import { launchPreviewBrowser, previewProfileCleanupsSettled, removeOldPreviewProfiles, scrubbedBrowserLine } from '../src/preview-browser.ts';
 import { chromiumInstall } from './fixtures/chromium-install.ts';
+import { runOperationFixture } from './run-operation.fixture.ts';
 
 // The reported bug (browser launch refused with "the browser exited before its window appeared"): the scripted browser is Chrome
 // as measured on a PC where the panel runs as administrator - it ends with code 13 and one stderr line, before any window.
@@ -78,20 +79,20 @@ test('a browser that exits later ends whatever runs with its profile, under any 
 // Source: XR2-1125 part 1, point 4: a Stop answered while the browser was being located left a browser nobody owned.
 test('a launch stopped before its browser starts starts none', async () => {
   const lab = scripted();
-  await assert.rejects(launchPreviewBrowser('http://127.0.0.1:1/', 5000, { kind: 'primary' }, false, { started() { assert.fail('nothing was started'); }, current: () => false, monitors, execute: lab.execute, start: lab.start }), /The preview was stopped/);
+  await assert.rejects(launchPreviewBrowser('http://127.0.0.1:1/', 5000, { kind: 'primary' }, false, { started() { assert.fail('nothing was started'); }, current: () => false, monitors, execute: lab.execute, start: lab.start }), /The launch was stopped/);
   assert.equal(lab.spawned.length, 0);
 });
 
 test('a launch stopped just as its browser starts ends that browser instead of leaving it without an owner', async () => {
   const lab = scripted(null);
-  await assert.rejects(launchPreviewBrowser('http://127.0.0.1:1/', 5000, { kind: 'primary' }, false, { started() { throw new Error('The preview was stopped'); }, monitors, execute: lab.execute, start: lab.start }), /The preview was stopped/);
+  await assert.rejects(launchPreviewBrowser('http://127.0.0.1:1/', 5000, { kind: 'primary' }, false, { started() { throw new Error('The launch was stopped'); }, monitors, execute: lab.execute, start: lab.start }), /The launch was stopped/);
   assert.deepEqual(lab.ended, ['/PID 4321 /T /F']);
 });
 
 test('a launch stopped while its window is searched for ends the search and the browser', async () => {
   const lab = scripted(null), aborted = { count: 0 }; let stopped = false;
   setTimeout(() => { stopped = true; }, 50);
-  await assert.rejects(launchPreviewBrowser('http://127.0.0.1:1/', 5000, { kind: 'primary' }, false, { started() {}, current: () => !stopped, monitors, execute: lab.execute, start: lab.start, window: searching(aborted) }), /The preview was stopped/);
+  await assert.rejects(launchPreviewBrowser('http://127.0.0.1:1/', 5000, { kind: 'primary' }, false, { started() {}, current: () => !stopped, monitors, execute: lab.execute, start: lab.start, window: searching(aborted) }), /The launch was stopped/);
   assert.equal(aborted.count, 1);
   assert.deepEqual(lab.ended, ['/PID 4321 /T /F']);
 });
@@ -200,4 +201,36 @@ test('old preview profiles that no running process names are removed, and one a 
   assert.deepEqual(await removeOldPreviewProfiles(root, { execute }), { removed: [path.basename(old)], failed: [] });
   assert.deepEqual(reads.map(read => /^powershell\.exe .*Win32_Process/.test(read)), [true], 'the running programs were read once, from Windows');
   assert.deepEqual(readdirSync(root).sort(), [path.basename(named), path.basename(unlike)].sort());
+});
+
+test('a browser profile whose process query failed is reported to Stop, and only once', async () => {
+  const lab = scripted(null);
+  const failing = ((file: string, args: string[], _options: unknown, done: (error: Error | null, out: string) => void) => {
+    done(args.join(' ').includes('Stop-Process') ? new Error('the process query timed out') : null, screens);
+  }) as any;
+  // Stop wins after the browser engine and profile are made, just before the spawn: the profile made for this launch is cleaned up.
+  let asked = 0;
+  await assert.rejects(launchPreviewBrowser('http://127.0.0.1:1/', 5000, { kind: 'primary' }, false, { started() {}, current: () => asked++ < 1, monitors, execute: failing, start: lab.start, log: lab.log }), /The launch was stopped/);
+  const failures = await previewProfileCleanupsSettled();
+  assert.equal(failures.length, 1, 'the unconfirmed profile processes are reported');
+  assert.match(failures[0]!, /none could be confirmed ended/);
+  assert.ok(lab.lines.some(line => line.includes('none could be confirmed ended')));
+  assert.deepEqual(await previewProfileCleanupsSettled(), [], 'a failure is reported by one Stop');
+});
+
+test('the Stop route reports a browser profile, the Dev server and the mesh child that could not be confirmed ended, all in its one reply', async t => {
+  const f = await runOperationFixture(t), lab = scripted(null);
+  const failing = ((file: string, args: string[], _options: unknown, done: (error: Error | null, out: string) => void) => {
+    done(args.join(' ').includes('Stop-Process') ? new Error('the process query timed out') : null, screens);
+  }) as any;
+  let asked = 0;
+  await assert.rejects(launchPreviewBrowser('http://127.0.0.1:1/', 5000, { kind: 'primary' }, false, { started() {}, current: () => asked++ < 1, monitors, execute: failing, start: lab.start, log: lab.log }), /The launch was stopped/);
+  (f.panel as any).stopMesh = async () => false;
+  f.panel.runner.stop = async () => { throw new Error('Stop could not confirm the end of the Dev server'); };
+  const reply = await f.client.request('POST', '/api/run/stop');
+  f.panel.runner.stop = async () => {};
+  assert.notEqual(reply.status, 200);
+  const text = JSON.stringify(reply.json);
+  assert.match(text, /Dev server/); assert.match(text, /none could be confirmed ended/); assert.match(text, /mesh child/);
+  assert.deepEqual(await previewProfileCleanupsSettled(), [], 'the one reply consumed the profile failure');
 });

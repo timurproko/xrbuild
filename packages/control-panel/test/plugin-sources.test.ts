@@ -74,12 +74,14 @@ test('source refresh reserves consumers, publishes services together and refuses
   await assert.rejects(f.panel.packageBuild(online, {}), /changing/, 'service admission wins over the online publication preflight against temporarily empty catalogs');
   await assert.rejects(f.panel.publish(p), /changing/);
   // Run waits for the update in flight; past its limit it refuses with the specific cause.
+  const limit = f.panel.pluginChangeWaitMs; f.panel.pluginChangeWaitMs = 0;
+  await assert.rejects(f.panel.run(p, 'built'), /Plugin services are being updated/);
+  f.panel.pluginChangeWaitMs = limit;
   let settled = false;
   const waiting = f.panel.run(p, 'built').then(() => null, (error: Error) => error).finally(() => { settled = true; });
   await new Promise(resolve => setTimeout(resolve, 400));
   assert.equal(settled, false, 'Run waits while plugin services are being updated');
-  f.panel.pluginChangeWaitMs = 0;
-  await assert.rejects(f.panel.run(p, 'built'), /Plugin services are being updated/);
+  await assert.rejects(f.panel.run(p, 'built'), /already being launched/, 'a second Run while one is launching is refused at the door');
   await assert.rejects(f.panel.saveRunSettings(p, {}, 'revision'), /Plugin services are being updated/);
   await assert.rejects(f.panel.selectPluginSource('workspace:shared', 'workspace', revision), /Stop running/);
   release(); await selection; delete (globalThis as any).__sourceGate;

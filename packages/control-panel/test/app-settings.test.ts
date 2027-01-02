@@ -142,13 +142,15 @@ test('managed launch producers carry saved App values in built and dev modes', a
       await launch(mode === 'dev' ? 'http://127.0.0.1:7777' : null);
     };
     await run.platform('launcher', 'browser');
-    const href = await panel.runLaunch.preparePreview(web, mode, await panel.runSettings.capture(web, 'browser-preview'), 'preview-token', 0);
+    const launch = panel.launches.begin('launcher', 'browser');
+    const href = await panel.runLaunch.preparePreview(web, mode, await panel.runSettings.capture(web, 'browser-preview'), 'preview-token', 0, launch).finally(() => launch.settle());
     assert.deepEqual(JSON.parse(new URL(href).searchParams.get('app-settings')!), saved);
     panel.previewProjection = null;
     let request: Parameters<typeof f.server.panel.runner.start>[0] | undefined;
     f.server.panel.runner.start = async req => { request = req; };
     await run.platform('launcher', 'desktop');
-    await panel.runLaunch.runNative(native, mode, { settings: await panel.runSettings.capture(native, 'native-run') });
+    const nativeLaunch = panel.launches.begin('launcher', 'desktop');
+    await panel.runLaunch.runNative(native, mode, { settings: await panel.runSettings.capture(native, 'native-run'), launch: nativeLaunch }).finally(() => nativeLaunch.settle());
     assert.deepEqual(request?.appSettings, saved);
     if (mode === 'built') assert.deepEqual(JSON.parse(new URL(request!.builtUrl!).searchParams.get('app-settings')!), saved);
   }

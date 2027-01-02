@@ -37,9 +37,10 @@ import { hostLaunchArgs, SCREENSHOT_TIMEOUT_MS, PLACEMENT_TIMEOUT_MS, PLACEMENT_
 import type { AppliedPauseExchange, AppliedPauseRun } from './host-channel.ts';
 import { sendSetView, sendSetCameras, sendSetProjection, sendSetPause, SET_APPLIED_PAUSE, APPLIED_PAUSE_STATUS, appliedPauseAuthority, exchangeAppliedPause, confirmGovernorCommand } from './host-channel.ts';
 import type { HostClip } from './host-video.ts';
-import { HostVideoClips } from './host-video.ts';
+import { HostVideoClips, hostVideoAvailability } from './host-video.ts';
 import type { VideoFormat } from './video-formats.ts';
-import { devProcessEnvironment, rawObservationLaunch, freePort, closeUntilGone, httpReady, sleep, taskkill, findHosts } from './host-process.ts';
+import { devProcessEnvironment, rawObservationLaunch, freePort, closeUntilGone, httpReady, sleep, taskkill, findHosts, confirmPreviewGone } from './host-process.ts';
+import { DevTrees } from './dev-tree.ts';
 export * from './host-status.ts';
 export * from './host-channel.ts';
 export * from './host-process.ts';
@@ -153,7 +154,7 @@ export class HostRunner extends EventEmitter {
   }
 
   private async startDev(req: PreviewRequest, current = () => true): Promise<string> {
-    const check = () => { if (!current()) throw new Error('The preview was stopped'); };
+    const check = () => { if (!current()) throw new Error('The launch was stopped'); };
     const warmed = req.headsetDev;
     // Falls back to the ordinary dev script only while no app code has run; after that a failure is shown, not retried.
     if (warmed && req.devHead && await warmed.use(req, req.devHead, current).catch(error => { if (error?.name === 'HeadsetDevActivationError') throw error; return false; })) {
@@ -211,7 +212,7 @@ export class HostRunner extends EventEmitter {
     return this.devReady(req, child, devUrl);
   }
 
-  private watchDevOutput(child: ChildProcess): void {
+  private watchDevOutput(child: ChildProcess): void { this.devTracker.track(child);
     child.on('error', () => { if (this.dev === child) this.addLog('[panel] the dev server could not start'); });
     const devOut = new LineSplitter(l => { if (this.dev === child) this.addLog(`[dev] ${l}`); });
     child.stdout!.setEncoding('utf8').on('data', (d: string) => devOut.push(d));
@@ -233,14 +234,14 @@ export class HostRunner extends EventEmitter {
   async startPreview(req: PreviewRequest, mode: RunMode, launch: (devUrl: string | null, started: (child: ChildProcess) => void, current: () => boolean) => Promise<ChildProcess>): Promise<void> {
     if (this.busy) throw new Error(`${this.s.projectId} is already running; stop it first`);
     // Preview replacement also retires any native startup still awaiting handoff.
-    const epoch = ++this.startEpoch, current = () => this.startEpoch === epoch;
+    const epoch = ++this.startEpoch, current = () => this.startEpoch === epoch && !req.launch?.stopped();
     let browser: ChildProcess | null = null;
     // Owned from the moment it exists: Stop ends it even while its screen is still being checked.
     const started = (child: ChildProcess) => {
       if (browser) return;
       if (!child.pid) throw new Error('the preview browser did not start');
       browser = child;
-      if (!current()) throw new Error('The preview was stopped');
+      if (!current()) throw new Error('The launch was stopped'); req.launch?.enter('window');
       this.preview = child;
       this.previewStopping = false;
       child.on('error', (error) => this.addLog(`[panel] preview browser error: ${error.message}`));
@@ -258,13 +259,13 @@ export class HostRunner extends EventEmitter {
     try {
       req.headsetPrepare?.(current);
       if (req.headsetAssetsPrepare) req.controllerAssets = await req.headsetAssetsPrepare(current);
-      if (!current()) throw new Error('The preview was stopped');
+      if (!current()) throw new Error('The launch was stopped'); req.launch?.enter('Dev server');
       const dev = () => this.startDev(req, current);
       const devUrl = mode === 'dev' ? await (req.headsetTiming ? req.headsetTiming.step('Dev server ready', dev) : dev()) : null;
-      if (!current()) throw new Error('The preview was stopped');
+      if (!current()) throw new Error('The launch was stopped'); req.launch?.enter('start');
       const child = await launch(devUrl, started, current);
       started(child);
-      if (!current() || this.preview !== child) throw new Error('The preview was stopped');
+      if (!current() || this.preview !== child) throw new Error('The launch was stopped');
       if (mode === 'dev') {
         const dev = this.dev!;
         dev.on('close', (code) => {
@@ -324,7 +325,7 @@ export class HostRunner extends EventEmitter {
   async start(req: RunRequest): Promise<void> {
     if (this.busy) throw new Error(`${this.s.projectId} is already running; stop it first`);
     const epoch = ++this.startEpoch;
-    const current = () => { if (epoch !== this.startEpoch) throw new Error('Native launch was cancelled'); };
+    const current = () => { if (epoch !== this.startEpoch || req.launch?.stopped()) throw new Error('The launch was stopped'); };
     let reservation: HandAcquisitionReservation | null = null;
     let reservationClosed: Promise<void> | null = null;
     const closeReservation = () => reservationClosed ??= reservation?.close() ?? Promise.resolve();
@@ -346,7 +347,7 @@ export class HostRunner extends EventEmitter {
       }
       const args = [...req.hostArgs, ...hostLaunchArgs(req.hostLaunch), '--status=stdout', '--governor-control=stdin', ...(this.s.cameraAvailable ? ['--camera-view=on', `--camera-stream=${req.cameraView ? 'on' : 'off'}`] : [])];
       if (req.mode === 'dev') {
-        const devUrl = new URL(await this.startDev(req, () => this.startEpoch === epoch));
+        req.launch?.enter('Dev server'); const devUrl = new URL(await this.startDev(req, () => this.startEpoch === epoch && !req.launch?.stopped()));
         if (req.panelUrl) {
           devUrl.searchParams.set('app-panel', req.panelUrl);
           devUrl.searchParams.set('app-project', req.projectId);
@@ -387,9 +388,9 @@ export class HostRunner extends EventEmitter {
       }
       // The host keeps its logs and cache in the panel's folder; a packaged app uses its own.
       if (req.handTimeline === true && req.projectId !== DEBUG_SESSION_ID) timelineTicket = this.handTimelines.start(req.projectId);
-      launch.begin(this.firstStatusTimeoutMs);
+      req.launch?.enter('start'); launch.begin(this.firstStatusTimeoutMs);
       host = spawn(req.hostExe, args, { windowsHide: true, stdio: ['pipe', 'pipe', 'pipe'], env: { ...handTimelineEnvironment(hostEnvironment, timelineTicket), APP_HOST_DATA_DIR: dataDir(), ...(req.logDir ? { APP_HOST_LOG_DIR: req.logDir } : {}), ...(reservation ? { APP_HAND_LEASE_TICKET: reservation.ticket } : {}), ...(placement ? { APP_MONITOR_PLACEMENT: placement.launch } : {}), ...(this.rawObserver ? { APP_RAW_HAND_OBSERVER: JSON.stringify(this.rawObserver.bootstrap) } : {}), ...(this.nativeInput ? { APP_RECORDED_INPUT: JSON.stringify(this.nativeInput.bootstrap) } : {}), ...(this.deliveredObserver ? { APP_DELIVERED_INPUT: JSON.stringify(this.deliveredObserver.bootstrap) } : {}) } });
-      this.host = host;
+      this.host = host; req.launch?.enter('ready');
       host.stdin!.on('error', error => this.addLog(`[panel] host control pipe: ${error.message}`));
       const child = host;
       const observation = this.rawObserver, input = this.nativeInput, delivered = this.deliveredObserver;
@@ -527,7 +528,7 @@ export class HostRunner extends EventEmitter {
     if (this.s.phase !== 'running' || this.runningSinceMs === null || Date.now() - this.runningSinceMs > PAGE_LOAD_GRACE_MS) return;
     this.endReason = reason;
     this.addLog(`[panel] ${reason}: closing the host`);
-    void this.stop();
+    void this.stop().catch(() => {});
   }
 
   private handText: string | null = null;
@@ -564,16 +565,17 @@ export class HostRunner extends EventEmitter {
   private stopDev(): void {
     this.runtimeMirror?.stop(); this.runtimeMirror = null;
     if (this.devHeadFile) { void fs.rm(this.devHeadFile, { force: true }); this.devHeadFile = null; }
-    if (this.dev?.pid && this.dev.exitCode === null) void this.kill(this.dev.pid, true);
+    if (this.dev?.pid && this.dev.exitCode === null) this.devTracker.retire(this.dev.pid);
     this.dev = null;
   }
-
+  readonly devTracker = new DevTrees({ log: line => this.addLog(line) });
   /** Clean stop; forced only if the host is still there after the grace period. */
   async stop(graceMs = STOP_GRACE_MS): Promise<void> {
+    await this.devTracker.combine(() => this.stopOwned(graceMs)); }
+  private async stopOwned(graceMs: number): Promise<void> {
     const epoch = ++this.startEpoch;
     // A late answer from the host can no longer start this run.
-    this.placement?.settle(new Error('Native launch was cancelled')); this.placement = null;
-    this.launch?.settle(new Error('Native launch was cancelled')); this.launch = null;
+    this.placement?.settle(new Error('The launch was stopped')); this.placement = null; this.launch?.settle(new Error('The launch was stopped')); this.launch = null;
     // Snapshot the complete owned shutdown transaction before its first await. An old host
     // may exit and a replacement may start while applied lane cleanup is still pending.
     const input = this.nativeInput, observation = this.rawObserver, reservation = this.handReservation;
@@ -600,6 +602,7 @@ export class HostRunner extends EventEmitter {
         this.stopDev();
         this.addLog('[panel] preview browser stopped');
         this.set({ phase: 'idle', pid: null, devUrl: null, last: { projectId, exitCode: null, endedMs: Date.now(), lines: this.log.slice(-30), forced: true } });
+        await confirmPreviewGone(preview.pid, exited, pid => this.processAlive(pid), line => this.addLog(line));
       }
       while (current() && this.preview === preview && this.s.phase !== 'idle') await sleep(20);
       return;
@@ -608,10 +611,11 @@ export class HostRunner extends EventEmitter {
       if (dev?.pid && dev.exitCode === null) {
         this.set({ phase: 'stopping' });
         this.dev = null;
-        await this.kill(dev.pid, true);
+        const survivor = await this.devTracker.end(dev.pid);
         if (!current()) return;
         this.addLog('[panel] dev preview stopped');
         this.set({ phase: 'idle', pid: null, devUrl: null, last: { projectId, exitCode: null, endedMs: Date.now(), lines: this.log.slice(-30), forced: false } });
+        if (survivor) throw new Error(`Stop could not confirm the end of ${survivor}`);
       } else {
         this.stopDev();
         if (this.s.phase !== 'idle') this.set({ phase: 'idle' });
@@ -640,9 +644,9 @@ export class HostRunner extends EventEmitter {
   }
 
   /** Bounded app-shell closure cannot stop a native host or a stale/stopping preview. */
-  async closePreview(): Promise<void> {
+  async closePreview(stop: () => Promise<void> = () => this.stop()): Promise<void> {
     if (!this.preview || this.s.phase !== 'running') throw new Error('no browser preview is running');
-    await this.stop();
+    await stop();
   }
 
   private shots = new Map<string, { resolve(stereo: boolean): void; reject(error: Error): void }>();
@@ -664,11 +668,7 @@ export class HostRunner extends EventEmitter {
   videoRefusal(): string | null { return this.s.phase === 'running' && this.host ? this.s.status?.videoOff ?? null : null; }
 
   /** Why the running display host cannot record video, or null when it can. */
-  videoAvailability(): string | null {
-    if (this.s.phase !== 'running' || !this.host) return 'The display host is not running.';
-    if (this.s.status?.videoOff) return this.s.status.videoOff;
-    return this.s.status?.videoCapture === true ? null : 'This display host was built before video recording. Rebuild it to record video.';
-  }
+  videoAvailability(): string | null { return hostVideoAvailability(this.s.phase === 'running' && !!this.host, this.s.status); }
 
   /**
    * Has the running display host start writing an MP4 of its page to `file` in `format`: `opened` settles once its encoder accepted

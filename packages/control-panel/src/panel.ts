@@ -102,6 +102,7 @@ import type { Packaging } from './features/packaging/contracts.ts';
 import { EventBus } from './platform/events.ts';
 import type { PanelContext } from './platform/context.ts';
 import { ActivityRegistry, type ActivityKind } from './platform/jobs/activity.ts';
+import { LAUNCH_IN_PROGRESS, LaunchSequence, browserLaunchKey, desktopLaunchKey, LaunchStopped, type Launch, type LaunchPlatform } from './features/run/launch-sequence.ts';
 import { admitJob as runAdmitJob, admitLaunch as runAdmitLaunch, cancellableLaunch as runCancellableLaunch, captureConflictRefusal, CaptureRegistry, projectAdmissionRefusal, restartFileWriteRefusal, RUNTIME_FILE_JOBS, updateAdmissionRefusal, withRestartFileWrite as runRestartFileWrite, withSettingsWrite as runSettingsWrite } from './features/jobs/service.ts';
 import { ActivityLog, type ActivityLevel } from './activity-log.ts';
 import { cancelBlockedReason, JobFailure, JobIssue, JobRefused, JobRunner, publishCancelState, runProcess, throwIfJobCancelled, type Job, type JobContext } from './jobs.ts';
@@ -143,7 +144,7 @@ import { AppMeasurements } from './app-measurements.ts';
 import type { PluginServicesAvailability } from './plugin-services-availability.ts';
 import { HEADSET_ANDROID_TOOLS, HEADSET_WIFI_OTHER } from '../ui/shared/models/headset-notices.ts';
 import { clientPortOf } from './client-port.ts';
-import { launchPreviewBrowser, type PreviewRequester } from './preview-browser.ts';
+import { launchPreviewBrowser, previewProfileCleanupsSettled, type PreviewRequester } from './preview-browser.ts';
 import type { MonitorPlacement } from './run-local-bindings.ts';
 import type { PortableRunValuesByPlatform } from './portable-run-values.ts';
 import { projectRunOperation, type AdmittedRunSettings, type RunDisplay, type RunOperation } from './run-operation-snapshot.ts';
@@ -302,7 +303,7 @@ export class Panel {
   private handsFeature!: HandsService;
   private get activeMeshRun(): HandMeshRun | null { return this.handsFeature.activeMeshRun(); }
   private applyMeshChoice(state: Pick<HandsState, 'raw' | 'revision'>, registry: HandMeshRegistry, run = this.activeMeshRun): boolean { return this.handsFeature.applyMeshChoice(state, registry, run); }
-  private stopMesh(): Promise<void> { return this.handsFeature.stopMesh(); }
+  private stopMesh(): Promise<boolean> { return this.handsFeature.stopMesh(); }
   private handRuntimeStates = new Map<string, string>();
   /** Per plugin and setting: what the current run reported it actually uses (`inUse`), cleared when the run ends. */
   private settingsInUse = new Map<string, string>();
@@ -323,7 +324,6 @@ export class Panel {
   get preparingNativeRun(): boolean { return this.activities.busy(['preparingNativeRun']); }
   private set preparingNativeRun(value: boolean) { this.setLegacyActivity('preparingNativeRun', value); }
   get preparingPreview(): boolean { return this.activities.busy(['preparingPreview']); }
-  private set preparingPreview(value: boolean) { this.setLegacyActivity('preparingPreview', value); }
   get changingPlugins(): boolean { return this.activities.busy(['changingPlugins']); }
   private set changingPlugins(value: boolean) { this.setLegacyActivity('changingPlugins', value); }
   private get maintainingCache(): boolean { return this.activities.busy(['maintainingCache']); }
@@ -574,6 +574,7 @@ export class Panel {
     releasePreviewProjection: scope => { if (this.previewProjection === scope) this.previewProjection = null; },
     liveHands: () => this.liveHands,
     stopRun: () => this.stopRun(),
+    stopOwnedRun: () => this.stopOwnedRun(),
     launchCore: (p, action, req, res) => this.projectRoute('POST', p, [action], req, res),
     // The log is built in the constructor, after this field.
     activity: { list: () => this.activity.list(), append: entry => this.activity.append(entry), clear: () => this.activity.clear() },
@@ -603,6 +604,13 @@ export class Panel {
   private readonly launchDescription: LaunchDescription;
   /** The run's live hands and what ends with the run; tests install live hands through it. */
   readonly runHandsDelivery: RunHandsDelivery;
+  /** The one launch a Play press runs, and the only owner of its lock. */
+  readonly launches = new LaunchSequence({
+    hold: platform => this.activities.hold(platform === 'Desktop' ? 'preparingNativeRun' : 'preparingPreview'),
+    released: () => this.startQueuedUpdate(),
+    jobs: { wait: job => this.jobs.wait(job), cancel: id => this.jobs.cancel(id), activeIds: () => this.jobs.active().map(j => j.id), isQueued: id => { const job = this.jobs.get(id); return job?.state === 'queued' && !job.cancelling; } },
+    log: line => log(line),
+  });
   /** Starts previews and native Runs; a test that stubs a launch stage replaces it here. */
   readonly runLaunch: RunLaunch<HeadsetPrecheck>;
   private readonly settingsFeature: SettingsService;
@@ -632,6 +640,9 @@ export class Panel {
         preparingNativeRun: this.preparingNativeRun, preparingPreview: this.preparingPreview,
       }),
     });
+    // Cancel in Jobs, at any point of a launch job's life, is a Stop of the launch that job belongs to.
+    // It ends that launch only: the runner is stopped by the launch's own abort once it has started something, never for a queued job that acquired nothing.
+    this.jobs.on('change', (job: Job) => { if ((job.cancelling || job.state === 'cancelled') && this.launches.current?.jobId === job.id) this.launches.current.stop(); });
     const panel = this;
     this.runLaunch = new RunLaunch<HeadsetPrecheck>({
       get repo() { return panel.repo; },
@@ -658,15 +669,14 @@ export class Panel {
       get meshRun() { return panel.meshRun; }, set meshRun(value) { panel.meshRun = value; },
       get controllerAssets() { return panel.controllerAssets; }, set controllerAssets(value) { panel.controllerAssets = value; },
       get controllerAssetsPreparing() { return panel.controllerAssetsPreparing; }, set controllerAssetsPreparing(value) { panel.controllerAssetsPreparing = value; },
-      get preparingNativeRun() { return panel.preparingNativeRun; }, set preparingNativeRun(value) { panel.preparingNativeRun = value; },
-      get preparingPreview() { return panel.preparingPreview; }, set preparingPreview(value) { panel.preparingPreview = value; },
+      launches: panel.launches,
       nativeProviders: (...args) => panel.nativeProviders(...args),
       launchBrowser: (...args) => panel.launchBrowser(...args),
       monitors: (...args) => panel.monitors(...args),
       admitDelivery: (...args) => panel.admitDelivery(...args),
       admitLaunch: (...args) => panel.admitLaunch(...args),
       applyMeshChoice: (...args) => panel.applyMeshChoice(...args),
-      cancellableLaunch: (ctx, launch) => panel.cancellableLaunch(ctx, launch),
+      cancellableLaunch: (ctx, owner, launch) => panel.cancellableLaunch(ctx, owner, launch),
       checkHeadsetForRun: (...args) => panel.checkHeadsetForRun(...args),
       clearHeadsetWarm: (...args) => panel.clearHeadsetWarm(...args),
       admittedSelection: settings => admittedSelection(settings),
@@ -694,9 +704,9 @@ export class Panel {
       requirePlatform: (...args) => panel.requirePlatform(...args),
       retireHeadsetWarm: (...args) => panel.retireHeadsetWarm(...args),
       startJob: (...args) => panel.startJob(...args),
-      startQueuedUpdate: (...args) => panel.startQueuedUpdate(...args),
       stopMesh: (...args) => panel.stopMesh(...args),
       synchronizePluginServices: (...args) => panel.synchronizePluginServices(...args),
+      pluginScanSettled: () => panel.pluginScanSettled(),
       takeHeadsetWarm: (...args) => panel.takeHeadsetWarm(...args),
       testLaunchOwner: (...args) => panel.testLaunchOwner(...args),
       waitForPluginChange: (...args) => panel.waitForPluginChange(...args),
@@ -961,14 +971,66 @@ export class Panel {
   private controllerAssetsPreparing: Promise<string> | null = null;
   private controllerAssetsCleanup: Promise<void> = Promise.resolve();
   /** Stop the host, then end the run's preview and controller scope once the stop has settled. */
-  private async stopRun(): Promise<void> {
-    const projection = this.previewProjection, cleanup = this.headsetCleanup, preparing = this.controllerAssetsPreparing;
+  private stopFlight: { launch: Launch | null; done: Promise<void> } | null = null;
+  /** The one shutdown of a run or launch: Stop and a cancelled launch job share it while they end the same launch. */
+  private stopRun(): Promise<void> {
+    const launch = this.launches.current, flight = this.stopFlight;
+    if (flight?.launch === launch) return this.allSettledThenFail(flight.done, this.launches.scansSettled());
+    // A shutdown of the run is already going (a measured Stop): join it, and end the launch that waits beside it separately.
+    if (flight) { launch?.after(flight.done); return this.allSettledThenFail(flight.done, this.launches.stop()); }
+    return this.shutdownFlight(launch, true);
+  }
+  /** A joined Stop answers once every part it joined has ended, and reports the first failure only then. */
+  private async allSettledThenFail(...parts: Promise<unknown>[]): Promise<void> {
+    const failed = (await Promise.allSettled(parts)).find(r => r.status === 'rejected') as PromiseRejectedResult | undefined;
+    if (failed) throw failed.reason;
+  }
+  private shutdownFlight(launch: Launch | null, endsLaunch: boolean): Promise<void> {
+    // Published before anything runs, so the cancellation Stop fires inside a job joins this shutdown instead of starting another.
+    const flight: NonNullable<Panel['stopFlight']> = { launch, done: Promise.resolve() };
+    this.stopFlight = flight;
+    flight.done = Promise.resolve().then(() => this.shutDownRun(endsLaunch)).finally(() => { if (this.stopFlight === flight) this.stopFlight = null; });
+    // The lock stays until this shutdown, including the run's own cleanup, has ended.
+    launch?.after(flight.done);
+    return flight.done;
+  }
+  /** A Play waits for the shutdown of the run it follows to end, so it never starts while that run's cleanup still reads or clears the run's scope. */
+  private async afterRunShutdown(request: object): Promise<void> {
+    while (this.stopFlight) await this.stopFlight.done.catch(() => {});
+    this.launches.throwIfCancelled(request);
+  }
+  /** Stop of a measured run that was checked to be the running one: a launch that has not started anything is not its business. */
+  private stopOwnedRun(): Promise<void> {
+    const launch = this.launches.current;
+    if (launch?.startedRunner) return this.stopRun();
+    // The same shutdown flight as an ordinary Stop, so two Stops never enter the runner's stop together; it drains no waiting Play.
+    return this.stopFlight ? this.stopFlight.done : this.shutdownFlight(null, false);
+  }
+  private async shutDownRun(endsLaunch = true): Promise<void> {
     this.retireHeadset?.();
-    await this.runner.stop();
+    const launching = endsLaunch ? this.launches.stop() : Promise.resolve();
+    // An unconfirmed process exit is reported after the rest of the shutdown ended, never instead of it.
+    let runnerFailure: unknown = null, failed = false;
+    try { await this.runner.stop(); } catch (error) { failed = true; runnerFailure = error; }
+    await launching;
+    // Read once the launch has ended all its work: what it prepared is what ends with the run.
+    const projection = this.previewProjection, cleanup = this.headsetCleanup, preparing = this.controllerAssetsPreparing;
     await preparing?.catch(() => {});
     await cleanup;
+    // The browser's profile cleanup and the mesh child are owned by this run, so Stop answers once they ended.
+    const profileFailures = await previewProfileCleanupsSettled();
+    let meshFailure: unknown = null;
+    // A mesh child whose cleanup was not confirmed (a false drain, or a retirement that threw) fails Stop after the rest ended.
+    if (!await this.stopMesh().catch(error => { meshFailure = error; return false; }) && !meshFailure) meshFailure = new Error('mesh child cleanup failed');
     if (this.previewProjection === projection) this.endRun();
     await this.controllerAssetsCleanup;
+    // Every owner's unconfirmed exit reaches the one Stop answer, never only the first.
+    const reasons: string[] = [];
+    if (failed) reasons.push((runnerFailure as Error)?.message ?? String(runnerFailure));
+    if (profileFailures.length) reasons.push(`Stop could not confirm the end of ${profileFailures.join('; ')}`);
+    if (meshFailure) reasons.push(`Stop could not confirm the end of the mesh child: ${(meshFailure as Error)?.message ?? meshFailure}`);
+    if (failed && reasons.length === 1) throw runnerFailure;
+    if (reasons.length) throw new Error(reasons.join('; '));
   }
   private endRun(): void { this.runHandsDelivery.endRun(); }
   private deliverRunHands(live: LiveHands): Promise<void> { return this.runHandsDelivery.deliverRunHands(live); }
@@ -1244,6 +1306,7 @@ export class Panel {
   pluginDiscoveryReady(): boolean { return this.plugins.pluginDiscoveryReady(); }
   readPluginServices(options?: Parameters<PluginServices['readPluginServices']>[0]): Promise<boolean> { return this.plugins.readPluginServices(options); }
   readsUseLoadedServices(): boolean { return this.plugins.readsUseLoadedServices(); }
+  pluginScanSettled(): Promise<void> { return this.plugins.scanSettled(); }
   synchronizePluginServices(force?: boolean, readiness?: Promise<ServiceReadiness>, timing?: HeadsetRunTiming): Promise<void> { return this.plugins.synchronizePluginServices(force, readiness, timing); }
   private refreshPluginServices(expected?: string, prepared?: DiscoverySnapshot): Promise<void> { return this.plugins.refreshPluginServices(expected, prepared); }
   pluginDirs(): Promise<Record<string, string>> { return this.plugins.pluginDirs(); }
@@ -1360,9 +1423,9 @@ export class Panel {
    * A Run being prepared can be cancelled: its current build step stops, and whatever it already started (dev server,
    * host or preview) is stopped too, so a cancelled Run never ends up running.
    */
-  private async cancellableLaunch<T>(ctx: JobContext, launch: () => Promise<T>): Promise<T> {
-    const stop = () => { this.endRun(); void this.runner.stop().catch(() => {}); };
-    return runCancellableLaunch(ctx, launch, stop);
+  private async cancellableLaunch<T>(ctx: JobContext, owner: Launch, launch: () => Promise<T>): Promise<T> {
+    // The runner is stopped only once this job's own launch started something in it; before that, the runner is another app's.
+    return runCancellableLaunch(ctx, launch, () => { if (owner.startedRunner) void this.stopRun().catch(() => {}); else owner.stop(); });
   }
 
   /**
@@ -1895,7 +1958,6 @@ export class Panel {
 
   /** Starts one panel-owned standalone WebXR browser preview and returns its app URL. */
   preview(...args: Parameters<RunLaunch<HeadsetPrecheck>['preview']>) { return this.runLaunch.preview(...args); }
-  private loggedLaunchRefusal(...args: Parameters<RunLaunch<HeadsetPrecheck>['loggedLaunchRefusal']>) { return this.runLaunch.loggedLaunchRefusal(...args); }
   /** The settings a launch uses, taken once. While plugins are exchanged nothing can be judged, so that is waited for or refused first. */
   private async admitLaunch(p: Project, operation: RunOperation, { settings, receipt }: RunAdmission): Promise<AdmittedRunSettings> {
     const admitted = await runAdmitLaunch(settings, {
@@ -2881,6 +2943,24 @@ export class Panel {
 
 
 
+  /**
+   * A Play pressed again while its launch waits in the queue attaches to that job when it asks for the same action; the
+   * body read ends with Stop, and a repeat whose job started, ended or differs is refused, never started as a new Play.
+   */
+  private async attachQueuedRepeat(app: string, platform: LaunchPlatform, req: IncomingMessage, res: ServerResponse, actionOf: (body: unknown) => string): Promise<boolean> {
+    const holder = this.launches.current;
+    if (!holder || this.launches.queuedJobOf(app, platform) === null) return false;
+    this.launches.throwIfCancelled(req);
+    // Eligible only while this press's own recorded holder is the current launch and its job still waits in the queue: checked before the body is read and again after.
+    const eligible = () => { this.launches.throwIfCancelled(req); const job = holder.jobId === null ? undefined : this.jobs.get(holder.jobId); return this.launches.current === holder && this.launches.holderOf(req) === holder && !holder.stopped && job?.state === 'queued' && !job.cancelling ? job : undefined; };
+    const refused = () => new HttpError(409, 'An app is already being launched', { reason: LAUNCH_IN_PROGRESS });
+    if (!eligible()) throw refused();
+    const action = actionOf(await holder.guard(readJson(req))), job = eligible();
+    if (!job || holder.action !== action) throw refused();
+    sendJson(res, 202, jobSummary(job));
+    return true;
+  }
+
   async requiredVoiceFiles(manifest: Manifest) {
     if (!Object.hasOwn(manifest.componentLibraries ?? {}, 'bundled:voice-assistant')) return [];
     const group = (await projectComponentGroups(this.repo, this.workspace, this.projects, manifest)).find(item => item.id === 'bundled:voice-assistant');
@@ -2996,14 +3076,28 @@ export class Panel {
       }
       case 'preview': case 'headset-run': {
         const headsetRun = rest[0] === 'headset-run';
-        const { receipt, mode, token, connection, clickedAt, sentAt, clientSteps, lane, testEnvironment, attempt: attemptId } = actionBody<{ mode?: RunMode; token?: string; connection?: string; clickedAt?: number; sentAt?: number; clientSteps?: number[]; lane?: string; testEnvironment?: string; attempt?: string }>(await readJson(req), headsetRun ? ['mode', 'token', 'connection', 'clickedAt', 'sentAt', 'clientSteps', 'lane', 'attempt', 'testEnvironment'] : ['mode', 'token']);
-        if (attemptId !== undefined && (!headsetRun || typeof attemptId !== 'string' || !/^[A-Za-z0-9-]{8,64}$/.test(attemptId))) throw new HttpError(400, 'attempt must be an id of a headset launch');
+        const platform = headsetRun ? 'Headset' : 'Browser';
+        const parse = (raw: unknown) => {
+          const body = actionBody<{ mode?: RunMode; token?: string; connection?: string; clickedAt?: number; sentAt?: number; clientSteps?: number[]; lane?: string; testEnvironment?: string; attempt?: string }>(raw, headsetRun ? ['mode', 'token', 'connection', 'clickedAt', 'sentAt', 'clientSteps', 'lane', 'attempt', 'testEnvironment'] : ['mode', 'token']);
+          if (headsetRun && !isHeadsetConnection(body.connection)) throw new HttpError(400, 'connection must be cable or wifi');
+          if (body.attempt !== undefined && (!headsetRun || typeof body.attempt !== 'string' || !/^[A-Za-z0-9-]{8,64}$/.test(body.attempt))) throw new HttpError(400, 'attempt must be an id of a headset launch');
+          if (body.mode !== 'dev' && body.mode !== 'built') throw new HttpError(400, 'standalone preview mode must be built or dev');
+          return { ...body, runMode: body.mode as RunMode };
+        };
+        // A named attempt is one-use, so its Play never matches a queued one.
+        const actionOf = (b: ReturnType<typeof parse>) => browserLaunchKey(b, randomUUID);
+        // The same Play pressed again while its launch waits in the queue attaches to that job; any other press is refused.
+        const attached = await this.attachQueuedRepeat(p.id, platform, req, res, body => actionOf(parse(body)));
+        if (attached) return true;
+        // The lock at the door, before the run settings or any screen is read.
+        await this.afterRunShutdown(req);
+        const door = this.launches.begin(p.id, platform, req);
+        try {
+        const parsed = parse(await door.guard(readJson(req))), { receipt, token, connection, clickedAt, sentAt, clientSteps, lane, testEnvironment, runMode, attempt: attemptId } = parsed;
+        door.action = actionOf(parsed);
         const attempt = attemptId === undefined ? undefined : this.launchAttempt(attemptId, p.id, true);
         if (testEnvironment !== undefined && (!headsetRun || !this.testLaunchOwner() || !isTestCopy(p.id) || !['color', 'studio', 'overcast', 'coast'].includes(testEnvironment))) throw new HttpError(400, 'Invalid test Environment');
         if (headsetRun) this.metaBrowserOnly = lane === 'meta-browser' && this.debugTestHeld;
-        if (headsetRun && !isHeadsetConnection(connection)) throw new HttpError(400, 'connection must be cable or wifi');
-        if (mode !== 'dev' && mode !== 'built') throw new HttpError(400, 'standalone preview mode must be built or dev');
-        const runMode: RunMode = mode;
         const previewToken = typeof token === 'string' && /^[a-zA-Z0-9-]{16,80}$/.test(token) ? token : randomUUID();
         const timing = headsetRun ? new HeadsetRunTiming(clickedAt, trace?.received, trace?.wall, sentAt, clientSteps) : undefined;
         if (timing) {
@@ -3020,14 +3114,16 @@ export class Panel {
             // Both decisions inspect the same freshly read generation during this one Play, not a TTL or a previous run.
             // A queued launch or work that actually builds output takes its normal fresh service check afterwards.
             const readiness = embeddedServiceReadiness(this.repo, this.workspace, (label, work) => timing.step(label, work));
-            [headsetPending] = await Promise.all([
-              timing.step('panel prerequisites and queue check', () => this.preparationNeeded({ action: 'browser' }, readiness)),
-              timing.step('synchronize plugin services', () => this.synchronizePluginServices(true, readiness, timing)),
-            ]);
+            const needed = timing.step('panel prerequisites and queue check', () => this.preparationNeeded({ action: 'browser' }, readiness));
+            needed.catch(() => {});
+            // The service update changes what is running, so the launch waits for it to end, as Stop does.
+            await door.join(timing.step('synchronize plugin services', () => this.synchronizePluginServices(true, readiness, timing)), () => this.pluginScanSettled());
+            headsetPending = await door.guard(needed);
           }
-          const admitted = { settings: await headsetStep(timing, 'Run receipt admitted', () => this.admitLaunch(p, headsetRun ? 'headset-run' : 'browser-preview', { receipt }).catch(error => { throw this.loggedLaunchRefusal(p, headsetRun, error); })), clientPort: this.previewRequester(req),
-            ...(headsetRun ? { connection: connection as HeadsetConnection, timing, preflightChecked: true, ...(testEnvironment ? { testEnvironment: testEnvironment as 'color' | import('@app/runtime/core').EnvironmentPresetId } : {}) } : {}) };
-          const unlessCancelled = () => { if (attempt?.cancelled) throw new HttpError(409, 'The launch was cancelled before it started.'); };
+          door.enter('admission');
+          const admitted = { settings: await door.guard(headsetStep(timing, 'Run receipt admitted', () => this.admitLaunch(p, headsetRun ? 'headset-run' : 'browser-preview', { receipt }))), clientPort: this.previewRequester(req),
+            launch: door, ...(headsetRun ? { connection: connection as HeadsetConnection, timing, preflightChecked: true, ...(testEnvironment ? { testEnvironment: testEnvironment as 'color' | import('@app/runtime/core').EnvironmentPresetId } : {}) } : {}) };
+          const unlessCancelled = () => { if (attempt?.cancelled) throw new LaunchStopped('The launch was cancelled before it started.'); };
           unlessCancelled();
           const launch = (ctx?: JobContext) => {
             const lockedAt = performance.now();
@@ -3039,12 +3135,13 @@ export class Panel {
                 const build = runMode === 'built' && (p.origin === 'bundled' ? !p.readOnly || !(await headsetStep(timing, 'check shipped output', () => requireProjectOutput(this.repo, this.workspace, p).catch(() => null)))
                   : headsetRun ? !await this.currentHeadsetBuilt(p, timing) : !!this.testLaunchOwner());
                 if (build) {
+                  door.enter('build');
                   await headsetStep(timing, 'Built job (queue and work)', async () => {
                     if (ctx) {
                       p = await headsetStep(timing, 'prepare build project', () => this.prepareProject(p));
                       await this.ensureBrowserBuild(p, this.editableManifest(p), ctx, false, timing);
                     } else {
-                      const done = await this.jobs.wait(this.webBuild(p, timing));
+                      const done = await door.build(() => this.webBuild(p, timing));
                       if (done.state !== 'done') throw new HttpError(409, done.error ?? 'Project build failed');
                     }
                   });
@@ -3055,13 +3152,15 @@ export class Panel {
               } finally { if (warmed) this.retireHeadsetWarm(warmed); }
             });
           };
+          door.enter('prepare');
           // A conflicting job (a build of this app, a Rebuild) is active: the Run waits in the queue instead of being refused.
-          if ((headsetPending ?? await this.preparationNeeded({ action: 'browser' })) || this.jobs.conflict('preview-run', p.id)) {
+          if ((headsetPending ?? await door.guard(this.preparationNeeded({ action: 'browser' }))) || this.jobs.conflict('preview-run', p.id)) {
             const waiting = performance.now();
-            const job = this.startJob('preview-run', p.id, `Prepare and run: ${p.manifest?.name ?? p.id}`, ctx => this.cancellableLaunch(ctx, async () => {
+            door.enter('queue');
+            const job = door.handOver(this.startJob('preview-run', p.id, `Prepare and run: ${p.manifest?.name ?? p.id}`, ctx => this.cancellableLaunch(ctx, door, door.captured(async () => {
               timing?.mark('Run job (queue and prerequisites)', waiting);
               return { url: await launch(ctx) };
-            }), null, null, null, { key: `preview-run\0${p.id}\0${runMode}` });
+            })), null, null, null, { key: `preview-run\0${p.id}\0${runMode}` }));
             if (timing) void this.jobs.wait(job).then(done => { if (done.state !== 'done') timing.finish?.(done.state === 'cancelled' ? 'stopped' : 'failed'); });
             if (attempt) { attempt.job = job.id; if (attempt.cancelled) this.jobs.cancel(job.id); }
             sendJson(res, 202, jobSummary(job)); return true;
@@ -3073,23 +3172,41 @@ export class Panel {
           timing?.finish?.(error instanceof Error && /stopped|cancelled/i.test(error.message) ? 'stopped' : 'failed');
           throw error;
         }
+        } catch (error) { door.fail(error); throw error; }
+        finally { door.settle(); }
       }
       case 'run': {
-        const { receipt, mode, cameraView, versionFrom, handTimeline, presentNextRefresh, syncRender, videoEyeMarker } = actionBody<{ mode?: RunMode; cameraView?: boolean; versionFrom?: string; handTimeline?: boolean; presentNextRefresh?: boolean; syncRender?: boolean; videoEyeMarker?: boolean }>(await readJson(req), ['mode', 'cameraView', 'versionFrom', 'handTimeline', 'presentNextRefresh', 'syncRender', 'videoEyeMarker']);
-        for (const [name, value] of Object.entries({ handTimeline, cameraView, presentNextRefresh, syncRender, videoEyeMarker })) if (value !== undefined && typeof value !== 'boolean') throw new HttpError(400, `${name} must be a boolean`);
-        const hostLaunch: HostLaunchOptions | undefined = presentNextRefresh === undefined && syncRender === undefined ? undefined : { presentNextRefresh, syncRender };
-        const runMode = mode === 'dev' ? 'dev' : 'built';
+        const parse = (raw: unknown) => {
+          const body = actionBody<{ mode?: RunMode; cameraView?: boolean; versionFrom?: string; handTimeline?: boolean; presentNextRefresh?: boolean; syncRender?: boolean; videoEyeMarker?: boolean }>(raw, ['mode', 'cameraView', 'versionFrom', 'handTimeline', 'presentNextRefresh', 'syncRender', 'videoEyeMarker']);
+          const { handTimeline, cameraView, presentNextRefresh, syncRender, videoEyeMarker } = body;
+          for (const [name, value] of Object.entries({ handTimeline, cameraView, presentNextRefresh, syncRender, videoEyeMarker })) if (value !== undefined && typeof value !== 'boolean') throw new HttpError(400, `${name} must be a boolean`);
+          const hostLaunch: HostLaunchOptions | undefined = presentNextRefresh === undefined && syncRender === undefined ? undefined : { presentNextRefresh, syncRender };
+          const runMode: RunMode = body.mode === 'dev' ? 'dev' : 'built';
+          return { ...body, hostLaunch, runMode, jobKey: `run\0${p.id}\0${runMode}${handTimeline === true ? '\0hand-timeline' : ''}${hostLaunch ? `\0${JSON.stringify(hostLaunch)}` : ''}` };
+        };
+        const actionOf = (b: ReturnType<typeof parse>) => desktopLaunchKey(b, b.videoEyeMarker === true && !!this.testLaunchOwner() && isTestCopy(p.id));
+        // The same Play pressed again while its launch waits in the queue attaches to that job; any other press is refused.
+        const attached = await this.attachQueuedRepeat(p.id, 'Desktop', req, res, body => actionOf(parse(body)));
+        if (attached) return true;
+        // The lock at the door, before the run settings or any screen is read.
+        await this.afterRunShutdown(req);
+        const door = this.launches.begin(p.id, 'Desktop', req);
+        try {
+        const parsed = parse(await door.guard(readJson(req))), { receipt, cameraView, versionFrom, handTimeline, hostLaunch, runMode, jobKey, videoEyeMarker } = parsed;
+        door.action = actionOf(parsed);
         // A run started from Build shows the version Build shows (its own platform's), not the Run platform's.
-        const admitted: RunOptions = { settings: await this.admitLaunch(p, 'native-run', { receipt }), cameraView, handTimeline, hostLaunch,
+        door.enter('admission');
+        const admitted: RunOptions = { settings: await door.guard(this.admitLaunch(p, 'native-run', { receipt })), launch: door, cameraView, handTimeline, hostLaunch,
           videoEyeMarker: videoEyeMarker === true && !!this.testLaunchOwner() && isTestCopy(p.id),
           ...(typeof versionFrom === 'string' && versionFrom in this.packagingChoicesOf(this.manifestOf(p)) ? { versionFrom } : {}) };
         const launch = (ctx?: JobContext) => this.actionProjectLock(p, ctx, async () => {
           if (runMode === 'built' && (!p.readOnly || !(await requireProjectOutput(this.repo, this.workspace, p).catch(() => null)))) {
+            door.enter('build');
             if (ctx) {
               p = await this.prepareProject(p);
               await this.ensureBrowserBuild(p, this.editableManifest(p), ctx);
             } else {
-              const done = await this.jobs.wait(this.webBuild(p));
+              const done = await door.build(() => this.webBuild(p));
               if (done.state === 'failed') throw new HttpError(400, done.error ?? 'the app build failed');
             }
             if (p.origin === 'bundled') p = await this.reloadPreparedProject(p);
@@ -3097,16 +3214,19 @@ export class Panel {
           return this.run(p, runMode, admitted, ctx);
         });
         // A conflicting job (a build of this app, a Rebuild) is active: the Run waits in the queue instead of being refused.
-        if (await this.preparationNeeded({ action: 'run', native: true }) || this.jobs.conflict('run', p.id)) {
-          if (await this.desktopSetup.isBusy()) throw new HttpError(409, 'Wait for desktop setup to finish before running.');
-          const job = this.startJob('run', p.id, `Prepare and run: ${p.manifest?.name ?? p.id}`, ctx => this.cancellableLaunch(ctx, async () => { await launch(ctx); return { launched: true }; }),
-            null, null, null, { key: `run\0${p.id}\0${runMode}${handTimeline === true ? '\0hand-timeline' : ''}${hostLaunch ? `\0${JSON.stringify(hostLaunch)}` : ''}` });
+        if (await door.guard(this.preparationNeeded({ action: 'run', native: true })) || this.jobs.conflict('run', p.id)) {
+          if (await door.guard(this.desktopSetup.isBusy())) throw new HttpError(409, 'Wait for desktop setup to finish before running.');
+          door.enter('queue');
+          const job = door.handOver(this.startJob('run', p.id, `Prepare and run: ${p.manifest?.name ?? p.id}`, ctx => this.cancellableLaunch(ctx, door, door.captured(async () => { await launch(ctx); return { launched: true }; })),
+            null, null, null, { key: jobKey }));
           sendJson(res, 202, jobSummary(job));
         } else {
           const job = await launch();
           sendJson(res, job ? 202 : 200, job ? jobSummary(job) : this.runner.state());
         }
         return true;
+        } catch (error) { door.fail(error); throw error; }
+        finally { door.settle(); }
       }
     }
     return false;

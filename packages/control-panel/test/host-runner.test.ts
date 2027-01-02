@@ -1,4 +1,5 @@
 import assert from 'node:assert/strict';
+import { EventEmitter } from 'node:events';
 import fs from 'node:fs/promises';
 import { spawn } from 'node:child_process';
 import path from 'node:path';
@@ -6,6 +7,7 @@ import { test, type TestContext } from 'node:test';
 import { onTeardown, temporaryDirectory } from '@xr-build/test-runner/temp';
 import { reportsReady } from './host-stand-in.ts';
 import { encodeSetCameras, encodeSetProjection, encodeSetView, HostRunner, hostLaunchArgs, parseHostLine, taskkill } from '../src/host-runner.ts';
+import { fileTimeOf, findDescendants, type ProcessRow } from '../src/host-process.ts';
 
 // Intent (docs/debug.md): Stop closes the hidden host through normal window shutdown rather than waiting for forced termination.
 // The start-up and exit limits bound only Windows PowerShell's own speed: on a loaded CI runner the fixture once took
@@ -392,7 +394,7 @@ test('a refused, missing or unusable answer about the screen ends only that host
 test('Stop before the host has answered cancels the start; a late answer reaches neither it nor the next run', async t => {
   const f = await placementRun(t, `console.log('@channel ws://127.0.0.1:1/?token=t'); process.on('message', () => {}); setTimeout(() => say({ v: 1, launch, ok: true }), 1500); ${alive}`);
   const first = f.start(); first.catch(() => {}); await new Promise<void>(resolve => { const look = () => f.runner.state().channelUrl ? resolve() : void setTimeout(look, 10); look(); });
-  const pid = f.runner.state().pid!; await f.runner.stop(2000); await assert.rejects(first, /cancelled/); assert.equal(f.runner.state().phase, 'idle'); assert.deepEqual([...new Set(f.kills)], [pid]);
+  const pid = f.runner.state().pid!; await f.runner.stop(2000); await assert.rejects(first, /launch was stopped/); assert.equal(f.runner.state().phase, 'idle'); assert.deepEqual([...new Set(f.kills)], [pid]);
   await f.start(undefined); assert.equal(f.runner.state().phase, 'running', 'a run on the primary screen needs no answer'); assert.notEqual(f.runner.state().pid, pid);
 });
 
@@ -424,6 +426,302 @@ test('host launch options become host arguments only when named', () => {
   assert.deepEqual(hostLaunchArgs({ syncRender: false, presentNextRefresh: true }), ['--frame-governor=off', '--present-next-refresh=on']);
   assert.deepEqual(hostLaunchArgs({ syncRender: true, presentNextRefresh: false }), ['--frame-governor=on', '--present-next-refresh=off']);
   assert.deepEqual(hostLaunchArgs({ presentNextRefresh: false }), ['--present-next-refresh=off']);
+});
+
+// The Dev server's descendants are tracked from the launch on, with each process's start time as its identity, so Stop and the root's own exit
+// end exactly the processes the launch started, also after the root or an intermediate is gone, and never a newer process that holds a reused id.
+
+const T0 = 1_800_000_000_000;
+const at = (ms: number) => fileTimeOf(T0 + ms);
+const proc = (pid: number, parent: number, ms: number): ProcessRow => ({ pid, parent, created: at(ms) });
+function trackedDevRunner(initial: ProcessRow[], options: { killRemoves?: (pid: number) => number[]; killHeld?: Promise<void> } = {}) {
+  const table = { rows: initial, failing: false, ended: [] as number[], identities: [] as Array<[number, bigint]> };
+  const kill = async (pid: number) => {
+    table.ended.push(pid);
+    if (options.killHeld) await options.killHeld;
+    const removed = options.killRemoves ? options.killRemoves(pid) : [pid];
+    table.rows = table.rows.filter(r => !removed.includes(r.pid));
+    return [];
+  };
+  const runner = new HostRunner(async () => [], kill as any);
+  // A member is ended through its identity: the same check a process handle makes, so an id another program holds is left alone.
+  runner.devTracker.endProcess = async (pid, created) => {
+    table.identities.push([pid, created]);
+    const row = table.rows.find(r => r.pid === pid);
+    if (!row) return 'gone';
+    if (row.created !== created) return 'mismatch';
+    await kill(pid);
+    return 'ended';
+  };
+  // The root is ended through the child handle: its exit is what the runner waits for.
+  runner.devTracker.endRoot = c => { void kill(100).then(() => { (c as any).exitCode = 0; c.emit('exit', 0); }); return true; };
+  runner.devTracker.confirmMs = 300;
+  runner.processAlive = pid => table.rows.some(r => r.pid === pid);
+  runner.devTracker.clock = () => T0;
+  runner.devTracker.snapshot = async () => table.failing ? null : [...table.rows];
+  const child = new EventEmitter() as any;
+  child.pid = 100; child.exitCode = null; child.signalCode = null; child.stdout = { setEncoding: () => ({ on() {} }) }; child.stderr = child.stdout;
+  (runner as any).dev = child;
+  (runner as any).s = { ...(runner as any).s, phase: 'starting', projectId: 'p' };
+  (runner as any).watchDevOutput(child);
+  const exit = () => { table.rows = table.rows.filter(r => r.pid !== 100); child.exitCode = 0; child.emit('exit', 0); };
+  const settle = () => runner.devTracker.devTrees.get(100)?.inflight;
+  return { runner, child, table, exit, settle };
+}
+
+test('a Dev server whose root exited on its own has its remaining child ended, verified by its start time and waited for', async () => {
+  const { runner, table, exit, settle } = trackedDevRunner([proc(100, 1, 0), proc(101, 100, 10)]);
+  await settle();
+  exit();
+  await runner.stop();
+  assert.deepEqual(table.ended, [101]);
+});
+
+test('a Dev child that survives the end of its exited root is reported by Stop', async () => {
+  const { runner, table, exit, settle } = trackedDevRunner([proc(100, 1, 0), proc(101, 100, 10)], { killRemoves: () => [] });
+  await settle();
+  exit();
+  await assert.rejects(runner.stop(), /the Dev server \(pid 101\) was still running/);
+  assert.deepEqual(table.ended, [101]);
+});
+
+test('an exited Dev root whose process list cannot be read is not reported as cleanly ended, even if the known child exits', async () => {
+  const { runner, table, exit, settle } = trackedDevRunner([proc(100, 1, 0), proc(101, 100, 10)]);
+  await settle();
+  table.rows = table.rows.filter(r => r.pid !== 101);
+  table.failing = true;
+  exit();
+  await assert.rejects(runner.stop(), /could not be read|could not be listed/);
+});
+
+test('a failed look is never cleared by a later successful one, because the later one cannot show what came and went between them', async () => {
+  const { runner, table, settle, exit } = trackedDevRunner([proc(100, 1, 0)]);
+  await settle();
+  table.failing = true; await runner.devTracker.devTrees.get(100).look(true);
+  table.failing = false; await runner.devTracker.devTrees.get(100).look(true);
+  exit();
+  await assert.rejects(runner.stop(), /a look at its processes failed/);
+});
+
+test('Stop of a running Dev server also ends a child the kill did not name, and waits for it', async () => {
+  const { runner, table, settle } = trackedDevRunner([proc(100, 1, 0), proc(101, 100, 10)], { killRemoves: pid => pid === 100 ? [100] : [pid] });
+  await settle();
+  await runner.stop();
+  assert.deepEqual(table.ended, [100, 101]);
+  assert.equal(runner.state().phase, 'idle');
+});
+
+test('a Dev child whose id now belongs to a newer process is not signalled', async () => {
+  const { runner, table, exit, settle } = trackedDevRunner([proc(100, 1, 0), proc(101, 100, 10)]);
+  await settle();
+  table.rows = [proc(101, 1, 5_000)];
+  exit();
+  await runner.stop();
+  assert.deepEqual(table.ended, []);
+});
+
+test('an exited Dev root whose id now belongs to another program leaves that program and its children alone', async () => {
+  const { runner, table, exit, settle } = trackedDevRunner([proc(100, 1, 0)]);
+  await settle();
+  table.rows = [proc(100, 1, 5_000), proc(300, 100, 5_010)];
+  // The root is gone and its id already belongs to another program when Stop's first read happens.
+  (runner as any).dev.exitCode = 0; (runner as any).dev.emit('exit', 0);
+  await runner.stop();
+  assert.deepEqual(table.ended, []);
+});
+
+test('a child of an intermediate that is gone and was never seen starting it is not adopted: it is reported unconfirmed and not signalled', async () => {
+  const { runner, table, exit, settle } = trackedDevRunner([proc(100, 1, 0), proc(101, 100, 10)]);
+  await settle();
+  table.rows = [proc(100, 1, 0), proc(101, 100, 10), proc(102, 101, 20)];
+  table.rows = [proc(102, 101, 20)];
+  exit();
+  await assert.rejects(runner.stop(), /parent was gone/);
+  assert.deepEqual(table.ended, [], 'a process whose lineage was not seen is not ended');
+});
+
+test('an id that another program takes while an earlier member is being ended is not signalled', async () => {
+  const { runner, table, exit, settle } = trackedDevRunner([proc(100, 1, 0), proc(101, 100, 10), proc(102, 100, 10)], {
+    killRemoves: pid => { if (pid === 101) table.rows = table.rows.filter(r => r.pid !== 102).concat(proc(102, 1, 5_000)); return [pid]; },
+  });
+  await settle();
+  exit();
+  await runner.stop();
+  assert.deepEqual(table.ended, [101]);
+});
+
+test('Stop does not wait behind a process list that never answers, and reports that the tree could not be confirmed', async () => {
+  const { runner, table, settle } = trackedDevRunner([proc(100, 1, 0), proc(101, 100, 10)]);
+  await settle();
+  runner.devTracker.snapshot = () => new Promise(() => {});
+  const began = Date.now();
+  await assert.rejects(runner.stop(), /could not confirm the end of the Dev server/);
+  assert.ok(Date.now() - began < 3_000, 'Stop ended within its bound');
+  assert.deepEqual(table.ended, [100], 'only the root, through its held handle; the budget closed while the list was unanswered, so no member was signalled after it');
+});
+
+test('polling coalesces: a slow process list gets one look running and one waiting, never a queue', async () => {
+  const { runner, table, settle } = trackedDevRunner([proc(100, 1, 0)]);
+  await settle();
+  let calls = 0, release: () => void = () => {};
+  const gate = new Promise<void>(r => { release = r; });
+  runner.devTracker.snapshot = async () => { calls++; await gate; return [...table.rows]; };
+  const tree = runner.devTracker.devTrees.get(100);
+  try {
+    for (let i = 0; i < 5; i++) void tree.look();
+    void tree.look(true); void tree.look(true);
+    assert.equal(calls, 1);
+    release();
+    await tree.next; await new Promise(r => setTimeout(r, 20));
+    assert.equal(calls, 2, 'one more look for the fresh request, no more');
+  } finally { release(); clearInterval(tree.timer); }
+});
+
+test('a child forked after the last look by a known member is found during retirement, ended and waited for', async () => {
+  const { runner, table, exit, settle } = trackedDevRunner([proc(100, 1, 0), proc(101, 100, 10)], { killRemoves: pid => { if (pid === 100) table.rows.push(proc(102, 101, 20)); return [pid]; } });
+  await settle();
+  // 102 is forked by the live 101 while the root is being ended, after the last look: only the retirement's own fresh lists can see it.
+  await runner.stop();
+  assert.deepEqual([...table.ended].sort(), [100, 101, 102]);
+});
+
+test('a kill that never answers is given up at the one deadline and reported, and nothing is signalled after it', async () => {
+  let freed: () => void = () => {};
+  const killHeld = new Promise<void>(r => { freed = r; });
+  const { runner, table, settle } = trackedDevRunner([proc(100, 1, 0), proc(101, 100, 10)], { killHeld });
+  await settle();
+  const began = Date.now();
+  try {
+    await assert.rejects(runner.stop(), /could not confirm|still running|kill command failed/);
+    assert.ok(Date.now() - began < 2_000, 'Stop ended within its bound');
+    assert.deepEqual(table.ended, [100], 'only the first kill was started');
+  } finally { freed(); }
+});
+
+test('Stop does not answer while a cleanup command is still running: a kill that ends just past the deadline is waited for and reported', async () => {
+  let freed: () => void = () => {};
+  const killHeld = new Promise<void>(r => { freed = r; });
+  const { runner, settle } = trackedDevRunner([proc(100, 1, 0)], { killHeld });
+  await settle();
+  const stopped = runner.stop().then(() => 'clean', () => 'refused');
+  let answered = false;
+  void stopped.then(() => { answered = true; });
+  try {
+    // Past the deadline (300 ms) but inside the grace for the command's own end: still waiting for it.
+    await new Promise(r => setTimeout(r, 500));
+    assert.equal(answered, false, 'Stop answered while its kill command was still running');
+    freed();
+    assert.equal(await stopped, 'refused');
+  } finally { freed(); }
+});
+
+test('a root that exits before any list showed it is reported as unconfirmed, not clean, and a process found under its id is never adopted or signalled', async () => {
+  // The very first list already lacks the root row while its child is there: read through the real tracker, nothing is cleared by hand.
+  const { runner, table, exit, settle } = trackedDevRunner([proc(101, 100, 10)]);
+  await settle();
+  exit();
+  await assert.rejects(runner.stop(), /never seen in a process list/);
+  assert.deepEqual(table.ended, [], 'a process guessed to descend from the unbound root was not signalled');
+  assert.deepEqual(table.identities, []);
+});
+
+test('a member whose end reports an error stays a survivor even when a later list no longer shows it', async () => {
+  const { runner, table, exit, settle } = trackedDevRunner([proc(100, 1, 0), proc(101, 100, 10)]);
+  await settle();
+  runner.devTracker.endProcess = async pid => { table.rows = table.rows.filter(r => r.pid !== pid); return 'error'; };
+  exit();
+  await assert.rejects(runner.stop(), /pid 101/);
+});
+
+test('an id taken between the last list and the signal is not signalled', async () => {
+  const { runner, table, exit, settle } = trackedDevRunner([proc(100, 1, 0), proc(101, 100, 10)]);
+  await settle();
+  const checked = runner.devTracker.endProcess;
+  // The identity check happens at the handle: the occupant changed after the list that showed the member.
+  runner.devTracker.endProcess = async (pid, created) => { table.rows = table.rows.map(r => r.pid === pid ? proc(pid, 1, 9_000) : r); return checked(pid, created); };
+  exit();
+  await runner.stop().catch(() => {});
+  assert.deepEqual(table.ended, [], 'the new holder was left alone');
+});
+
+test('the process commands Stop starts carry the remaining budget as their own timeout', async () => {
+  const budgets: number[] = [];
+  const { runner, settle } = trackedDevRunner([proc(100, 1, 0), proc(101, 100, 10)]);
+  const snapshot = runner.devTracker.snapshot;
+  runner.devTracker.snapshot = async (ms?: number) => { if (ms !== undefined) budgets.push(ms); return snapshot(ms); };
+  const kills: (number | undefined)[] = [];
+  const kill = (runner as any).kill;
+  (runner as any).kill = async (pid: number, force: boolean, hidden?: boolean, ms?: number) => { kills.push(ms); return kill(pid, force, hidden, ms); };
+  const endProcess = runner.devTracker.endProcess;
+  runner.devTracker.endProcess = async (pid, created, ms) => { kills.push(ms); return endProcess(pid, created, ms); };
+  await settle();
+  await runner.stop();
+  assert.ok(kills.length >= 1 && kills.every(ms => typeof ms === 'number' && ms >= 1 && ms <= 300), `kills bounded: ${kills}`);
+  assert.ok(budgets.length >= 1 && budgets.every(ms => ms >= 1 && ms <= 300), `reads bounded: ${budgets}`);
+});
+
+test('a member is ended through the identity first seen, never a newer holder of its id', async () => {
+  const { runner, table, exit, settle } = trackedDevRunner([proc(100, 1, 0), proc(101, 100, 10)]);
+  await settle();
+  exit();
+  await runner.stop();
+  assert.deepEqual(table.identities, [[101, at(10)]], 'the member was named with the start time first seen');
+});
+
+test('a member that reports an error from its handle stays a survivor and is reported', async () => {
+  const { runner, exit, settle } = trackedDevRunner([proc(100, 1, 0), proc(101, 100, 10)]);
+  runner.devTracker.endProcess = async () => 'error';
+  await settle();
+  exit();
+  await assert.rejects(runner.stop(), /still running/);
+});
+
+test('a member kill that never answers is given up at the deadline and reported, with the root already gone', async () => {
+  let freed: () => void = () => {};
+  const killHeld = new Promise<void>(r => { freed = r; });
+  const { runner, table, exit, settle } = trackedDevRunner([proc(100, 1, 0), proc(101, 100, 10)], { killHeld });
+  await settle();
+  exit();
+  const began = Date.now();
+  try {
+    await assert.rejects(runner.stop(), /still running|could not confirm/);
+    assert.ok(Date.now() - began < 2_000, 'Stop ended within its bound');
+    assert.deepEqual(table.ended, [101], 'the member was named once and not again');
+  } finally { freed(); }
+});
+
+test('a process holding the root id that started before the launch is not taken for the root', () => {
+  const rows = [proc(100, 1, -10_000), proc(101, 100, -9_000)];
+  const seen = findDescendants(rows, 100, null, new Map(), at(-2_000));
+  assert.equal(seen.rootLive, false);
+  assert.equal(seen.members.size, 0);
+});
+
+test('an unreadable row under the root, and a child older than a verified member\'s replacement, are gaps and never adopted', () => {
+  const unreadable = findDescendants([proc(100, 1, -1_000), { pid: 101, parent: 100, created: 0n }], 100, null, new Map(), at(-2_000));
+  assert.equal(unreadable.members.size, 0);
+  assert.equal(unreadable.gaps, 1);
+  const known = new Map([[101, fileTimeOf(Date.now() - 1_500)]]);
+  const replaced = findDescendants([proc(100, 1, -1_000), proc(101, 1, -200), proc(102, 101, -900)], 100, null, known, at(-2_000));
+  assert.equal(replaced.members.has(102), false);
+  assert.equal(replaced.gaps, 1);
+});
+
+test('Stop reports the runner failure and a Dev failure kept earlier together', async () => {
+  const runner = new HostRunner(async () => [], async () => []);
+  (runner as any).stopOwned = async () => { throw new Error('the host would not close'); };
+  runner.devTracker.devFailures.push('the Dev server (pid 7)');
+  await assert.rejects(runner.stop(), /the host would not close; Stop could not confirm the end of the Dev server \(pid 7\)/);
+});
+
+test('Stop does not call a browser ended whose own exit was not reported yet, because its profile cleanup is registered by that exit', async () => {
+  const runner = new HostRunner(async () => [], async () => []);
+  runner.processAlive = () => false;
+  const preview = new EventEmitter() as any;
+  preview.pid = 555;
+  (runner as any).preview = preview;
+  (runner as any).s = { ...(runner as any).s, phase: 'running', projectId: 'p' };
+  await assert.rejects(runner.stop(50), /its exit was not reported, so its profile cleanup could not be joined/);
 });
 
 // Intent (XR2-1101): a running host whose FFmpeg libraries are missing says Video is off, not that it was built before video.

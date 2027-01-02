@@ -82,11 +82,11 @@ test('project 2D mode replaces global camera settings and keeps the remaining co
   assert.match(declarations, /id: 'display', label: 'Output', control: 'dropdown', optionSource: 'displays'[\s\S]*id: 'display', label: 'Output', control: 'dropdown', optionSource: 'monitors'/);
   assert.match(general, /<div className="settings-grid ds-field-grid inline runtime-settings">[\s\S]*registerSection\(\{ key: 'general'/);
   assert.doesNotMatch(app, /openPreviewTarget|window\.open/);
-  assert.match(app, /function startManagedRun\(p, mode, flat, request(?:, \{ headset = false \} = \{\})?\)[\s\S]*phase: 'starting'[\s\S]*await request\(\)[\s\S]*await loadRun\(\)/);
+  assert.match(app, /function startManagedRun\(p, mode, flat, request(?:, \{ headset = false(?:, attempt = null)? \} = \{\})?\)[\s\S]*phase: 'starting'[\s\S]*await request\((?:attempt)?\)[\s\S]*await loadRun\(\)/);
   assert.match(app, /function stopManagedRun\(\)[\s\S]*phase: 'stopping'[\s\S]*api\('POST', '\/api\/run\/stop'\)[\s\S]*await loadRun\(\)/);
   // The header can Stop a Headset launch; other starts and all stops disable the control.
   assert.match(app, /const pending = running && \(state\.run\?\.phase === 'starting' && !state\.run\.headset \|\| state\.run\?\.phase === 'stopping'\);[\s\S]*disabled: (?:state\.lastKnown \|\| )?pending \|\|/);
-  assert.match(app, /async function startProjectRun[\s\S]*withRunReceipt\(p\.id, receipt => api\('POST', `\$\{projectUrl\(p\.id\)\}\/\$\{headset \? 'headset-run' : 'preview'\}`, \{ receipt, mode, token,\s*\.\.\.\(headset \? \{ connection: headsetConnection\(\), clickedAt, sentAt: Date\.now\(\), clientSteps: steps \} : \{\}\) \}\)[\s\S]*withRunReceipt\(p\.id, \(receipt\) => api\('POST', `\$\{projectUrl\(p\.id\)\}\/run`, \{\s*receipt, mode/, 'a launch names the saved settings, never values of its own');
+  assert.match(app, /async function startProjectRun[\s\S]*withRunReceipt\(p\.id, receipt => (?:assertPressLive\(current\) \?\? )?api\('POST', `\$\{projectUrl\(p\.id\)\}\/\$\{headset \? 'headset-run' : 'preview'\}`, \{ receipt, mode, token,\s*\.\.\.\(headset \? \{ connection: headsetConnection\(\), clickedAt, sentAt: Date\.now\(\), clientSteps: steps \} : \{\}\) \}\)[\s\S]*withRunReceipt\(p\.id, \(receipt\) => (?:assertPressLive\(current\) \?\? )?api\('POST', `\$\{projectUrl\(p\.id\)\}\/run`, \{\s*receipt, mode/, 'a launch names the saved settings, never values of its own');
   assert.doesNotMatch(app, /Enter fullscreen|requestFullscreen/);
   // The Browser preview's window is launched from its own module (moved out of panel.ts).
   assert.match(await fs.readFile(path.resolve(import.meta.dirname, '../src/preview-browser.ts'), 'utf8'), /Get-NetTCPConnection[\s\S]*--window-position[\s\S]*--kiosk/);

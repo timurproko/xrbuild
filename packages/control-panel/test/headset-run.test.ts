@@ -320,7 +320,7 @@ test('XR Build Dev full Dev reload rotates the Run and Stop cannot reopen it', {
   panel.runner.startDev = async (options: { devHead: string }) => {
     if (process.env.XRB_TEST_HEADSET_TIMINGS) await sleep(700);
     await writeFile(stamp, options.devHead);
-    panel.runner.dev = adb.hold('dev'); return dev.resolvedUrls!.local[0];
+    panel.runner.dev = adb.hold('dev'); panel.runner.devTracker.track(panel.runner.dev); return dev.resolvedUrls!.local[0];
   };
   const opened = nextLaunch(adb), starting = startHeadset(f, 'dev'), page = await opened;
   const first = await admitRuntime(adb, page);
@@ -1207,7 +1207,7 @@ test('real Vite CSS HMR keeps the current XR document; a full reload stays in th
         resolve: { alias: { '@immersive-preview': previewEntry } }, server: { host: '127.0.0.1', port: 0, fs: { allow: [f.local, path.dirname(previewEntry)] } } });
       onTeardown(t, () => vite.close());
       await vite.listen();
-      panel.runner.dev = adb.hold('dev');
+      panel.runner.dev = adb.hold('dev'); panel.runner.devTracker.track(panel.runner.dev);
       return vite.resolvedUrls!.local[0];
     };
     await withBrowser(async ({ navigate, evaluate, send }) => {
@@ -1252,7 +1252,9 @@ test('real Vite CSS HMR keeps the current XR document; a full reload stays in th
       assert.equal(await evaluate('window.__active'), false);
       assert.equal(await evaluate(`!!${enter}`), false);
       const fallback = `document.querySelector('[data-app-headset-ended]')`;
-      assert.equal(await evaluate(`!!${fallback}`), false, 'no flash while the browser is being asked to close the page');
+      // Stop now also waits for the Dev server to be confirmed gone, so it may outlast the page's grace: the flash is only early if it shows before that grace has passed since Stop began.
+      const [shown, sinceEnded] = await evaluate(`[!!${fallback}, Date.now() - endedSince]`) as [boolean, number];
+      assert.ok(!shown || sinceEnded >= 3800, 'no flash while the browser is being asked to close the page');
       await until(() => evaluate(`!!${fallback}`), 'the page that could not be closed gets the fallback');
       const dialog = `${fallback}.shadowRoot.querySelector('dialog')`;
       assert.deepEqual(await evaluate(`[${dialog}.matches(':modal'), ${dialog}.querySelector('h1').textContent, ${dialog}.querySelector('p').textContent, document.body.inert, Date.now()-endedSince >= 3800]`), [true, 'Run ended', 'Start it again in the development panel.', true, true]);
@@ -1549,7 +1551,7 @@ test('XR Build Dev waits past its startup windows for a sleeping Quest, and a la
   await dev.listen();
   panel.runner.startDev = async (options: { devHead: string }) => {
     await writeFile(stamp, options.devHead);
-    panel.runner.dev = adb.hold('dev'); return dev.resolvedUrls!.local[0];
+    panel.runner.dev = adb.hold('dev'); panel.runner.devTracker.track(panel.runner.dev); return dev.resolvedUrls!.local[0];
   };
   const starting = startHeadset(fixture, 'dev');
   await until(async () => adb.proximity.includes(PROX_CLOSE), 'Play wakes the headset');
@@ -2061,7 +2063,7 @@ test('a Dev Headset page head carries the chosen Hands preset\'s profile', { tim
   let head = '';
   panel.runner.startDev = async (options: { devHead: string }) => {
     head = options.devHead; await writeFile(stamp, head);
-    panel.runner.dev = adb.hold('dev'); return dev.resolvedUrls!.local[0];
+    panel.runner.dev = adb.hold('dev'); panel.runner.devTracker.track(panel.runner.dev); return dev.resolvedUrls!.local[0];
   };
   const opened = nextLaunch(adb), starting = startHeadset(fixture, 'dev'), page = await opened;
   const admitted = await admitRuntime(adb, page);
@@ -2104,6 +2106,160 @@ test('a launch held during preparation and cancelled by its attempt never reserv
   assert.equal(launches(adb).length, 0, 'the app was never opened on the headset');
   assert.equal((await state(f)).phase, 'idle');
 });
+
+test('a named Headset attempt never attaches to a queued launch, and an unnamed repeat of the queued Play still does', { timeout: 25_000 }, async t => {
+  const f = await headsetFixture(t), { panel } = f;
+  await withRuntime(f);
+  panel.preparationNeeded = async () => true;
+  let release!: () => void;
+  const gate = new Promise<void>(resolve => { release = resolve; });
+  panel.jobs.start('web-build', 'launcher', 'rebuild: launcher', () => gate);
+  const view = await f.client.view('launcher');
+  const press = (attempt?: string) => f.f.request('POST', '/api/projects/launcher/headset-run', { receipt: view.receipt, mode: 'built', token: 'headset-token-1234567890', connection: 'cable', ...(attempt ? { attempt } : {}) });
+  try {
+    const queued = await press();
+    assert.equal(queued.status, 202);
+    const named = await press('attempt-queue-identity-1');
+    assert.equal(named.status, 409, 'a named attempt is its own launch');
+    assert.equal(named.json.details?.reason, 'launch-in-progress');
+    const repeat = await press();
+    assert.equal(repeat.status, 202);
+    assert.equal(repeat.json.id, queued.json.id, 'an unnamed repeat attaches to the queued launch');
+    assert.equal((await f.f.request('POST', `/api/jobs/${queued.json.id}/cancel`)).status, 200);
+    await until(async () => ['cancelled', 'failed', 'done'].includes((await f.f.request('GET', `/api/jobs/${queued.json.id}`)).json.state), 'the first launch to end');
+    // A named incumbent is one-use too: the same id again, another id and an unnamed Play are all other launches.
+    const incumbent = await press('attempt-queue-identity-2');
+    assert.equal(incumbent.status, 202);
+    for (const [label, answer] of [['the same id replayed', await press('attempt-queue-identity-2')], ['another id', await press('attempt-queue-identity-3')], ['no id', await press()]] as const) {
+      assert.equal(answer.status, 409, `${label} does not attach to a named incumbent`);
+      assert.equal(answer.json.details?.reason, 'launch-in-progress');
+    }
+    assert.equal((await f.f.request('POST', `/api/jobs/${incumbent.json.id}/cancel`)).status, 200);
+  } finally { release(); }
+});
+
+test('a cancel during the live-runtime read just before the runner call says not started, opens nothing, writes no failure line and leaves Play free', { timeout: 25_000 }, async t => {
+  const f = await headsetFixture(t), { adb, panel } = f;
+  await withRuntime(f);
+  const original = panel.launchDescription.liveRuntime.bind(panel.launchDescription);
+  let reached!: () => void, release!: () => void, held = false;
+  const atRead = new Promise<void>(resolve => { reached = resolve; }), gate = new Promise<void>(resolve => { release = resolve; });
+  panel.launchDescription.liveRuntime = async (...args: Parameters<typeof original>) => { if (!held && panel.previewProjection) { held = true; reached(); await gate; } return original(...args); };
+  const starting = launchWithAttempt(f, 'attempt-held-runtime-read');
+  try {
+    await Promise.race([atRead, starting.then(result => { throw new Error(`Headset Play answered ${result.status} before the runtime read`); })]);
+    assert.equal(panel.runner.busy, false, 'the runner is not reserved during the read');
+    const answer = await cancelAttempt(f, 'attempt-held-runtime-read');
+    assert.deepEqual(answer.json, { cancelled: true, started: false, job: null });
+  } finally { release(); }
+  const refused = await starting;
+  assert.equal(refused.status, 409);
+  assert.match(JSON.stringify(refused.json), /cancelled before it started/);
+  assert.equal(panel.runner.busy, false);
+  assert.equal(launches(adb).length, 0, 'no runner start opened the app');
+  const lines = (await f.f.request('GET', '/api/run')).json.log.join('\n');
+  assert.doesNotMatch(lines, /launch of launcher failed/, 'a cancelled launch writes no failure summary');
+  const again = nextLaunch(adb), next = await launchWithAttempt(f, 'attempt-after-cancelled-read').catch(() => null);
+  await Promise.race([again, new Promise((_, no) => setTimeout(() => no(new Error('a fresh Play did not open the app')), 15_000))]);
+  await stop(f);
+  await next?.status;
+});
+
+test('Jobs Cancel of a queued Headset launch held just before the runner call ends only that launch, not the whole panel Stop', { timeout: 25_000 }, async t => {
+  const f = await headsetFixture(t), { adb, panel } = f;
+  await withRuntime(f);
+  panel.preparationNeeded = async () => true;
+  const original = panel.launchDescription.liveRuntime.bind(panel.launchDescription);
+  let reached!: () => void, release!: () => void, held = false;
+  const atRead = new Promise<void>(resolve => { reached = resolve; }), gate = new Promise<void>(resolve => { release = resolve; });
+  panel.launchDescription.liveRuntime = async (...args: Parameters<typeof original>) => { if (!held && panel.previewProjection) { held = true; reached(); await gate; } return original(...args); };
+  let stops = 0; const stopRun = panel.stopRun.bind(panel);
+  panel.stopRun = (...args: unknown[]) => { stops++; return (stopRun as any)(...args); };
+  const view = await f.client.view('launcher');
+  const queued = await f.f.request('POST', '/api/projects/launcher/headset-run', { receipt: view.receipt, mode: 'built', token: 'headset-token-1234567890', connection: 'cable' });
+  assert.equal(queued.status, 202);
+  try {
+    await Promise.race([atRead, new Promise((_, no) => setTimeout(() => no(new Error('the launch never reached the runtime read')), 15_000))]);
+    assert.equal((await f.f.request('POST', `/api/jobs/${queued.json.id}/cancel`)).status, 200);
+  } finally { release(); }
+  const done = await f.f.request('GET', `/api/jobs/${queued.json.id}`);
+  await until(async () => ['cancelled', 'failed', 'done'].includes((await f.f.request('GET', `/api/jobs/${queued.json.id}`)).json.state), 'the cancelled job to end');
+  assert.equal(stops, 0, 'a launch that reserved nothing never enters the whole panel Stop');
+  assert.equal(panel.runner.busy, false);
+  assert.equal(launches(adb).length, 0, 'the runner never opened the app');
+  void done;
+});
+
+test('Jobs Cancel during hand-correction preparation that then rejects leaves no projection or run state, no global Stop, and Play free', { timeout: 30_000 }, async t => {
+  const f = await headsetFixture(t), { adb, panel } = f;
+  await withRuntime(f);
+  const needed = panel.preparationNeeded.bind(panel);
+  panel.preparationNeeded = async () => true;
+  const artifacts = (panel as any).correctionArtifacts;
+  let reached!: () => void, release!: () => void, held = false;
+  const atPrepare = new Promise<void>(resolve => { reached = resolve; }), gate = new Promise<void>(resolve => { release = resolve; });
+  const prepare = artifacts.prepare.bind(artifacts);
+  artifacts.prepare = async (...args: unknown[]) => { if (!held) { held = true; reached(); await gate; throw new Error('correction preparation failed'); } return prepare(...args); };
+  let stops = 0; const stopRun = panel.stopRun.bind(panel);
+  panel.stopRun = (...args: unknown[]) => { stops++; return (stopRun as any)(...args); };
+  const view = await f.client.view('launcher');
+  const queued = await f.f.request('POST', '/api/projects/launcher/headset-run', { receipt: view.receipt, mode: 'built', token: 'headset-token-1234567890', connection: 'cable' });
+  assert.equal(queued.status, 202);
+  try {
+    await Promise.race([atPrepare, new Promise((_, no) => setTimeout(() => no(new Error('the launch never reached the correction preparation')), 15_000))]);
+    assert.ok(panel.previewProjection, 'the provisional projection is published while preparing');
+    assert.equal((await f.f.request('POST', `/api/jobs/${queued.json.id}/cancel`)).status, 200);
+  } finally { release(); }
+  await until(async () => ['cancelled', 'failed', 'done'].includes((await f.f.request('GET', `/api/jobs/${queued.json.id}`)).json.state), 'the cancelled job to end');
+  assert.equal(panel.previewProjection, null, 'the provisional projection is gone');
+  assert.equal(panel.activeRun, null, 'no active run state is left');
+  assert.equal(stops, 0, 'a launch that reserved nothing never enters the whole panel Stop');
+  assert.equal(launches(adb).length, 0, 'nothing was opened');
+  panel.preparationNeeded = needed;
+  const opened = nextLaunch(adb), again = launchWithAttempt(f, 'attempt-after-rejected-preparation');
+  await Promise.race([opened, again.then(result => { throw new Error(`a fresh Play answered ${result.status} without opening the test page`); })]);
+  await stop(f);
+  await until(async () => (await state(f)).phase === 'idle', 'Stop ends the fresh Run');
+  await again.catch(() => {});
+});
+
+for (const outcome of ['rejects', 'succeeds'] as const) {
+  test(`a named cancel during hand-correction preparation that then ${outcome} is answered as a cancelled launch, with no failure, no runner, and Play free`, { timeout: 30_000 }, async t => {
+    const f = await headsetFixture(t), { adb, panel } = f;
+    await withRuntime(f);
+    const artifacts = (panel as any).correctionArtifacts;
+    let reached!: () => void, release!: () => void, held = false;
+    const atPrepare = new Promise<void>(resolve => { reached = resolve; }), gate = new Promise<void>(resolve => { release = resolve; });
+    const prepare = artifacts.prepare.bind(artifacts);
+    artifacts.prepare = async (...args: unknown[]) => { if (!held) { held = true; reached(); await gate; if (outcome === 'rejects') throw new Error('correction preparation failed'); } return prepare(...args); };
+    // The cancelled launch must never install Hands: a later guard would hide a missing check, so the install itself is observed.
+    const installed: unknown[] = [], setLiveHands = panel.runHandsDelivery.setLiveHands.bind(panel.runHandsDelivery);
+    panel.runHandsDelivery.setLiveHands = (live: unknown, ...rest: unknown[]) => { if (live) installed.push(live); return (setLiveHands as any)(live, ...rest); };
+    const logged: string[] = [];
+    (panel.launches as any).ports.log = (line: string) => logged.push(line);
+    const starting = launchWithAttempt(f, 'attempt-cancelled-in-preparation');
+    try {
+      await Promise.race([atPrepare, new Promise((_, no) => setTimeout(() => no(new Error('the launch never reached the correction preparation')), 15_000))]);
+      assert.deepEqual((await cancelAttempt(f, 'attempt-cancelled-in-preparation')).json, { cancelled: true, started: false, job: null });
+    } finally { release(); }
+    const refused = await starting;
+    assert.equal(refused.status, 409);
+    assert.match(JSON.stringify(refused.json), /cancelled before it started/);
+    assert.doesNotMatch(JSON.stringify(refused.json), /correction preparation failed/);
+    assert.equal(refused.json.details?.reason, 'launch-stopped', 'answered as a stopped launch');
+    assert.equal(installed.length, 0, 'a cancelled launch never installs Hands');
+    assert.deepEqual(logged, [], 'a cancelled launch writes no failure line');
+    assert.equal(panel.runner.busy, false, 'nothing was reserved');
+    assert.equal(panel.previewProjection ?? null, null);
+    assert.equal(panel.activeRun ?? null, null);
+    assert.equal(launches(adb).length, 0, 'nothing was opened');
+    const opened = nextLaunch(adb), again = launchWithAttempt(f, 'attempt-after-cancelled-preparation');
+    await Promise.race([opened, again.then(result => { throw new Error(`a fresh Play answered ${result.status} without opening the test page`); })]);
+    await stop(f);
+    await until(async () => (await state(f)).phase === 'idle', 'Stop ends the fresh Run');
+    await again.catch(() => {});
+  });
+}
 
 test('a cancel that arrives after the runner is reserved is not a confirmed cancel, and Stop is what ends the Run', { timeout: 25_000 }, async t => {
   const f = await headsetFixture(t), { adb, panel } = f;

@@ -52,6 +52,7 @@ function fakeRunPorts(calls: string[], foreign: Array<{ pid: number }> = []): Ru
     releasePreviewProjection: () => { calls.push('releasePreviewProjection'); },
     liveHands: () => null,
     stopRun: async () => { calls.push('stopRun'); state.phase = 'idle'; },
+    stopOwnedRun: async () => { calls.push('stopOwnedRun'); state.phase = 'idle'; },
     launchCore: async (p: Project, action: LaunchAction) => { calls.push(`launch ${p.id} ${action}`); return true; },
   };
 }
@@ -159,7 +160,7 @@ test('an owned Stop for another run is refused before the host is touched', asyn
 test('an owned Stop for the measured run stops it and answers with the state it left', async () => {
   const calls: string[] = [];
   const { reply } = await call(dispatcherWith(calls), 'POST', 'run/stop-owned', { projectId: 'desk', startedMs: 1700000000000 });
-  assert.deepEqual(calls, ['stopRun']);
+  assert.deepEqual(calls, ['stopOwnedRun'], 'owned Stop uses its own port, not the ordinary one');
   assert.equal(reply.status, 200);
   assert.deepEqual(reply.body, { phase: 'idle', projectId: 'desk', startedMs: 1700000000000, foreign: [] });
 });
@@ -253,4 +254,16 @@ test('an encoded slash before the action is not a launch of the project', async 
   const calls: string[] = [];
   await call(dispatcherWith(calls), 'POST', 'projects/archive/example/%2Frun');
   assert.deepEqual(calls.filter(line => line.startsWith('launch')), []);
+});
+
+test('closing the fullscreen preview stops through the shared owned shutdown, not the runner directly', async () => {
+  const calls: string[] = [];
+  const scope = { route: 'r', token: 't', session: 's', fullscreen: true };
+  const run = fakeRunPorts(calls);
+  (run.runner as any).closePreview = async (stop: () => Promise<void>) => { calls.push('closePreview'); await stop(); };
+  const base = testPanelFeaturePorts();
+  const dispatcher = createDispatcher(createPanelRoutes({ ...base, run: { ...run, previewProjection: () => scope as any } }));
+  const { reply } = await call(dispatcher, 'POST', 'preview/close', { route: 'r', token: 't', session: 's' });
+  assert.equal(reply.status, 200);
+  assert.deepEqual(calls, ['closePreview', 'stopOwnedRun', 'releasePreviewProjection']);
 });

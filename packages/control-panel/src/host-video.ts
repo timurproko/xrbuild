@@ -19,6 +19,13 @@ export interface HostClip {
 type Opened = { width: number; height: number };
 interface Clip { id: string; opened: boolean; open(started: Opened): void; end(answer: Record<string, unknown>): void }
 
+/** Why a display host cannot record video, or null when it can: `running` is whether one is up, `status` its latest status line. */
+export function hostVideoAvailability(running: boolean, status: { videoCapture?: boolean; videoOff?: string } | null | undefined): string | null {
+  if (!running) return 'The display host is not running.';
+  if (status?.videoOff) return status.videoOff;
+  return status?.videoCapture === true ? null : 'This display host was built before video recording. Rebuild it to record video.';
+}
+
 export class HostVideoClips {
   private clip?: Clip;
 

@@ -70,6 +70,8 @@ export interface JobProgressAction extends Pick<RebuildProgressController, 'show
 }
 export interface ReservedJobProgress extends JobProgressAction, Pick<RebuildProgressController, 'showReview'> {}
 export interface JobInPlaceOptions {
+  /** True once the press that started the job was ended: the follow stops and shows nothing more. */
+  retired?: () => boolean;
   reviewed?: {core?: string; workspace?: string}; progress?: JobProgressAction; onRetry?: () => unknown; onJob?: (job: RebuildJob) => void;
   onComplete?: (job: RebuildJob) => void; quiet?: boolean; all?: boolean;
 }
