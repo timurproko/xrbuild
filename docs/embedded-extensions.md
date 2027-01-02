@@ -37,7 +37,7 @@ standalone CLI's default host build-output directory; it does not prepare, verif
 receive the four explicit CMake variables. The API is a local workspace package, not an npm publication.
 
 The plugin API's testing entry supplies `createPluginSettingsHarness({ plugin, request })`: `render(scope?)` and
-`renderControl(setting, value, disabled?)` use the real settings HTML, and `save(form)` uses the real autosaver with
+`renderControl(setting, value, disabled?)` use real settings HTML, and `save(form, input)` uses the real autosaver with
 your test request callback. Inspect `status`, and call `dispose()` to release timers. This tests plain runtime/panel
 settings without starting the app; configuration destination forms are a separate contract and are refused rather
 than approximated. `recordingReaderSource()` returns the absolute filename of the actual recording reader for

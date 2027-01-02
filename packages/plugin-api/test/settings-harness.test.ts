@@ -15,7 +15,7 @@ const settings = [
 ];
 const plugin = () => ({ id: 'tracker', enabled: true, settings, values: { enabled: true, profile: 'precise', scale: 1.2, name: '<custom>', first: 'one', second: 'two', mirror: false } });
 function form(p: ReturnType<typeof plugin>) {
-  const controls = Object.fromEntries(settings.map(s => [s.key, { value: String(p.values[s.key as keyof typeof p.values]), checked: p.values[s.key as keyof typeof p.values] === true, disabled: false }]));
+  const controls = Object.fromEntries(settings.map(s => [s.key, { name: s.key, value: String(p.values[s.key as keyof typeof p.values]), checked: p.values[s.key as keyof typeof p.values] === true, disabled: false }]));
   return { dataset: { pluginSettings: p.id, settingsScope: 'settings' }, elements: { namedItem: (key: string) => controls[key] }, querySelectorAll: () => Object.values(controls), controls };
 }
 test('plugin settings harness renders actual grouped controls and saves through the real autosaver', async () => {
@@ -28,11 +28,16 @@ test('plugin settings harness renders actual grouped controls and saves through 
     assert.match(html, />Tracking<\/h2>/); assert.match(html, />Cameras<\/h2>/);
     assert.equal([...html.matchAll(/\bname="/g)].length, 7);
     assert.match(html, /data-options="fast\|precise"/); assert.match(html, /Precise/); assert.match(html, /&lt;custom&gt;/);
-    f.controls.scale.value = '2.5'; f.controls.mirror.checked = true;
-    const saving = h.save(f);
+    f.controls.scale.value = '2.5';
+    const saving = h.save(f, f.controls.scale);
     assert.ok(Object.values(f.controls).every(c => c.disabled));
     release(); await saving;
-    assert.deepEqual(calls, [['PUT', '/api/plugins/manage/tracker', { settings: { ...p.values, scale: 2.5, mirror: true } }]]);
+    f.controls.mirror.checked = true;
+    await h.save(f, f.controls.mirror);
+    assert.deepEqual(calls, [
+      ['PUT', '/api/plugins/manage/tracker', { settings: { ...p.values, scale: 2.5, mirror: false } }],
+      ['PUT', '/api/plugins/manage/tracker', { settings: { ...p.values, scale: 2.5, mirror: true } }],
+    ]);
     assert.equal(p.values.scale, 2.5); assert.equal(p.values.mirror, true);
     assert.equal(h.status.textContent, 'Saved'); assert.equal(h.status.className, 'state ok');
     assert.ok(Object.values(f.controls).every(c => !c.disabled));
@@ -41,7 +46,8 @@ test('plugin settings harness renders actual grouped controls and saves through 
 test('the same saver reports failure and always re-enables settings controls', async () => {
   const p = plugin(), f = form(p), h = await createPluginSettingsHarness({ plugin: p, request: async () => { throw new Error('fixture refusal'); } });
   try {
-    await assert.rejects(h.save(f), /fixture refusal/);
+    f.controls.scale.value = '2.5';
+    await assert.rejects(h.save(f, f.controls.scale), /fixture refusal/);
     assert.equal(h.status.textContent, 'Save failed'); assert.equal(h.status.className, 'state err');
     assert.ok(Object.values(f.controls).every(c => !c.disabled));
   } finally { h.dispose(); }
