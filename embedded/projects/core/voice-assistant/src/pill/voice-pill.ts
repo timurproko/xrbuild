@@ -12,6 +12,8 @@ const ACCENT = '#4a7dff', ACCENT_HOVER = '#8fb0ff';
 let measureContext: CanvasRenderingContext2D | null = null;
 /** Measures text as a Label draws it, in metres. */
 function textWidth(text: string, size: number, weight = 400, family = 'Segoe UI, system-ui, sans-serif') {
+  // Tests run the scene without a canvas: an average glyph width then stands in.
+  if (typeof document === 'undefined' || typeof document.createElement !== 'function') return text.length * size * 0.55;
   measureContext ??= document.createElement('canvas').getContext('2d')!;
   measureContext.font = `${weight} 64px ${family}`;
   return measureContext.measureText(text).width * (size / 64);
@@ -190,7 +192,7 @@ export class VoicePill extends THREE.Group {
   ask(mode: 'clarify' | 'proposal', question: string, heard: string, choices: PillChoice[]) {
     this.set(mode, question);
     this.clearChoices();
-    this.question.set(heard);
+    this.question.set(this.fit(heard, PILL_W - 0.04, 0.0078, 600));
     const w = 0.07, gap = 0.008, total = choices.length * w + (choices.length - 1) * gap;
     choices.forEach((c, i) => {
       const b = new Button({ title: '', shape: 'pill', text: c.label, theme: this.theme });
@@ -200,6 +202,12 @@ export class VoicePill extends THREE.Group {
       this.choiceOffs.push(b.subscribe('click', () => c.run()));
       this.choiceRow.add(b); this.choices.push(b);
     });
+  }
+  /** Keeps the start of a long line and ends it with an ellipsis, so it stays inside the pill. */
+  private fit(text: string, max: number, size: number, weight: number) {
+    let t = text;
+    while (t.length > 2 && textWidth(t, size, weight) > max) t = t.slice(0, -2).trimEnd() + '…';
+    return t;
   }
   private clearChoices() {
     for (const off of this.choiceOffs) off();
