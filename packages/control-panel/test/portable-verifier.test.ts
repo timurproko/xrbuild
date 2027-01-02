@@ -26,10 +26,12 @@ import { temporaryDirectory } from '@xr-build/test-runner/temp';
  * Keep verifier 2 for the pinned vendor scan options: the portable verifier never passes them, so no verdict changes.
  * Verifier 3: the marker scan also finds the build tool's short name on its own, so a native file can newly be marked.
  * Hash refreshed, verifier kept at 3: the pool's worker error handler only wraps a non-Error value in an Error for the @types/node 26 typing; no verdict changes.
- * Hash refreshed, verifier kept at 3: portableVerificationKey takes the reviewed table and verifier as parameters defaulting to the current ones, so callers get the same key; no verdict changes.
- * Hash refreshed, verifier kept at 3: delivery-scan.ts's exception for generated regex character classes applies to text files only, and the author-root backstop (its new generic input/inputs component and two-part rule) runs only in detailed or pinned scans; a portable verdict scans .exe and .dll files as binary with neither, so no verdict changes.
+ * Verifier 4: a reviewed supplier file passes only by the exact offset, encoding and text digest of each credential-format match it holds (no longer by "it holds some"), so a file that held a different literal can newly be blocked. The shared supplier rule in delivery-gates.ts is tracked with the scanner it is applied through. The same version keeps its hash refreshed for a cap of 64 on the credential-format matches one scan lists: a file past it fails closed, and every reviewed supplier file lists at most four.
+ * Hash refreshed, verifier kept at 4: portableVerificationKey documents its parameters (supplier records, reviewed table, verifier), which default to the current ones; no verdict changes.
+ * Verifier 5: the merged author-root backstop can change which protected roots reach the supplier scan of a reviewed file, so a receipt verified by 4 could hold a verdict the joined rules change.
+ * Hash refreshed, verifier kept at 3: delivery-scan.ts's exception for generated regex character classes applies to text files only, and the author-root backstop (its new generic input/inputs component and two-part rule) runs only in detailed or pinned scans; a portable verdict scans .exe and .dll files as binary with neither, except the reviewed FFmpeg supplier files, which portableFileLeaks scans in detail with the protected roots (verifier 4 and 5 above), so that change alone alters no verdict.
  */
-const RECORDED = { verifier: 3, files: '68706459683f31e3719d94e293dc2828fe9958d95c86cc42f710c5b65e03a40b' };
+const RECORDED = { verifier: 5, files: '673ae106288008d3163fbd65753df1cfe4fa6f54f9197003c51a08f8735e34f3' };
 
 async function verifierFilesHash(repo: string): Promise<string> {
   const hash = createHash('sha256').update('portable-verifier-files\0');

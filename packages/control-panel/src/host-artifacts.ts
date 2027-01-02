@@ -20,7 +20,7 @@ const MAX_RECEIPT = 16384, SHA256 = /^[a-f0-9]{64}$/;
 export function hostPaths(repo: string) {
   const hostDir = path.join(repo, 'native', 'host'), buildDir = path.join(hostDir, 'build');
   return { hostDir, buildDir, releaseDir: path.join(buildDir, 'Release'), exe: path.join(buildDir, 'Release', 'app-host.exe'),
-    sources: ['src', 'CMakeLists.txt', 'tests', 'testpages'].map(name => path.join(hostDir, name)).concat([
+    sources: ['src', 'CMakeLists.txt', 'FFMPEG-NOTICE.txt', 'tests', 'testpages'].map(name => path.join(hostDir, name)).concat([
       ...['main.cpp', 'CMakeLists.txt'].map(name => path.join(repo, 'native/mesh-supervisor', name)),
       path.join(repo, 'native/plugin-sdk/include'), path.join(repo, 'native/plugin-sdk/tests'), path.join(repo, 'tools/fetch-deps/deps.lock.json'),
       path.join(repo, 'native/cmake'),

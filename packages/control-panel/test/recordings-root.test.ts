@@ -8,7 +8,7 @@ import { onTeardown, temporaryDirectory } from '@xr-build/test-runner/temp';
 import { REPO } from '../src/env.ts';
 import { freePort } from '../src/host-runner.ts';
 import { createServer } from '../src/server.ts';
-import { writeHandsTake } from './recordings-fixture.ts';
+import { assertOwnRecordingsOnly, writeHandsTake } from './recordings-fixture.ts';
 
 test('a panel started with a recordings root lists its Hands takes and saves photos there, never in the user profile', async t => {
   const workspace = await temporaryDirectory(t, { prefix: 'rec-root-workspace' }), recordingsRoot = await temporaryDirectory(t, { prefix: 'rec-root' });
@@ -25,4 +25,14 @@ test('a panel started with a recordings root lists its Hands takes and saves pho
   assert.deepEqual(listed?.entries.map(entry => entry.id), [own.id], 'the Recorder lists the take in the recordings root, not the one in the profile');
   const photo = await panel.panel.screenshots.begin('sample', 'station', 'png');
   assert.equal(path.dirname(photo.target), path.join(recordingsRoot, 'recordings', 'photo', 'sample'), 'a new photo goes to the recordings root');
+});
+
+// Intent: the browser tests' check that the Recorder reads only the recordings root their panel was given can fail: a Recorder that activated on another disposable folder never lists the take seeded in the configured one.
+test('the own-recordings check refuses a panel whose Recorder reads a different recordings root and accepts one that reads its own', async t => {
+  const workspace = await temporaryDirectory(t, { prefix: 'rec-root-workspace' }), recordingsRoot = await temporaryDirectory(t, { prefix: 'rec-root' });
+  const panel = createServer({ repo: REPO, workspace, port: await freePort(), recordingsRoot });
+  onTeardown(t, () => panel.close());
+  await assertOwnRecordingsOnly(panel);
+  panel.panel.recordingsUserRoot = await temporaryDirectory(t, { prefix: 'rec-root-other' });
+  await assert.rejects(assertOwnRecordingsOnly(panel), /reads only the recordings root the panel was given/);
 });

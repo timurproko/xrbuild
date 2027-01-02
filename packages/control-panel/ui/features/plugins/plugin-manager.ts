@@ -205,7 +205,7 @@ const choiceKey = (plugin: Plugin, setting: PluginSetting) => `${plugin.id}\0${s
 const pluginSettingInput = (setting: PluginSetting, input: HTMLInputElement | HTMLSelectElement) => ({ checked: setting.type === 'boolean' ? (input as HTMLInputElement).checked : false, value: input.value });
 
 /**
- * Asks each shown choice field's plugin for its options once per set of dependency values; the page draws "Loading…"
+ * Asks each shown choice field's plugin for its options once per set of dependency values; the page draws "Refreshing"
  * until the answer arrives and draws again then. A field waiting for its dependency, or of a disabled plugin, asks nothing.
  */
 function prepareChoices(plugins: Plugin[]) {

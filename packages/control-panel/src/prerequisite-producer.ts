@@ -378,7 +378,21 @@ import { buildPrerequisiteResources } from './prerequisite-resources.ts';
 
 // Reviewed for the held window: presenter.cpp shows a window the panel started hidden with a second ShowWindow when the
 // first leaves it invisible. Prerequisite admission, setup resources, dependency pins and the host build recipe are unchanged.
-export const REVIEWED_PREREQUISITE_PRODUCER = '3214b6351ae02835e251bdcfa2f99e3bf166f373d349c91d70079e751c4e192c';
+
+// Reviewed for PC video: video_recorder.cpp/.h record the page with FFmpeg on the GPU into a fragmented MP4 (H.264, HEVC or AV1), adopt
+// the empty file the panel reserved, named by its file identity and opened without write or delete sharing, and write only what the encoder produced; presenter.cpp/.h tap the page on the render thread; main.cpp adds
+// the --video-formats key and probe query, which runs before the app host starts and never reaches prerequisite admission; and
+// host_tests.cpp covers the recorder. CMakeLists.txt links FFmpeg's libraries delay-loaded and stages them with ffmpeg.exe and
+// ffprobe.exe beside the host through a build target that runs on every build, so a changed notice is copied too. Setup resources, prerequisite admission and dependency pins other than FFmpeg's are unchanged.
+// Reviewed for one-eye video: video_recorder.cpp copies and encodes only the left half of a stereo page, and refuses Intel before
+// it builds any frames; main.cpp and host_tests.cpp follow. Prerequisite admission, setup resources and dependency pins are unchanged.
+// Reviewed for the Intel refusal by vendor: video_recorder.cpp/.h add refusalFor(), which unavailableOn() applies to the rendering device before
+// any frame or encoder is set up, and host_tests.cpp starts the Recorder on an Intel adapter named by DXGI and asserts the fixed Intel reason, no proven frame and an unchanged reserved file. Prerequisite admission, setup resources and dependency pins are unchanged.
+// Reviewed for the Intel refusal's frame-setup witness: video_recorder.cpp/.h count entries into makeFrames (frameSetups()) and host_tests.cpp asserts
+// an Intel refusal set up none and left the reserved file's identity unchanged. Prerequisite admission, setup resources and dependency pins are unchanged.
+// Reviewed for the Intel refusal test's start with an otherwise valid reservation: host_tests.cpp reserves an empty file, passes its independently read identity to Recorder::start
+// and asserts the same file stays empty. frameSetups() counts entries into makeFrames, probes included. Prerequisite admission, setup resources and dependency pins are unchanged.
+export const REVIEWED_PREREQUISITE_PRODUCER = 'af0cb4a807b9b289abc85741dea3747848d170beafc8c7881895c1bf5eabf468';
 const recipe = ['packages/control-panel/src/host-build.ts', 'packages/control-panel/src/host-artifacts.ts', 'packages/control-panel/src/portable-native.ts'];
 export async function prerequisiteProducerFingerprint(repo: string): Promise<string> {
   const files: string[] = [];

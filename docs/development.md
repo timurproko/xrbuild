@@ -401,7 +401,7 @@ pnpm fetch-deps:repo                              # refresh .xrbuild assets from
 pnpm fetch-deps --workspace                       # user workspace plugins (XRB_HOME or home default)
 cmake -S native/host -B native/host/build -G "Visual Studio 17 2022" -A x64
 cmake --build native/host/build --config Release
-native/host/build/Release/host-tests.exe          # unit tests
+native/host/build/Release/host-tests.exe          # unit tests; add --offline-only on a machine with no GPU (without it, an unproven live recording ends 3)
 start.vbs                                         # user workspace control panel
 start-repo.vbs                                    # this checkout's .xrbuild workspace
 ```

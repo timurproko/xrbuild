@@ -57,7 +57,7 @@ for (const held of ['lane', 'reservation']) test(`Stop pending old ${held} clean
     const child = (runner as any).host;
     assert.equal(child?.pid, pid, 'the fixture killer targets exactly the owned child');
     const childClosed = new Promise<void>(resolve => child.once('close', resolve));
-    process.kill(pid);
+    try { process.kill(pid); } catch (error) { if ((error as NodeJS.ErrnoException).code !== 'ESRCH') throw error; }
     // Windows can terminate the process before Node receives close. Await that event so the
     // teardown's 10 ms grace does not issue a second process.kill against an already-gone PID.
     await childClosed;
@@ -424,4 +424,16 @@ test('host launch options become host arguments only when named', () => {
   assert.deepEqual(hostLaunchArgs({ syncRender: false, presentNextRefresh: true }), ['--frame-governor=off', '--present-next-refresh=on']);
   assert.deepEqual(hostLaunchArgs({ syncRender: true, presentNextRefresh: false }), ['--frame-governor=on', '--present-next-refresh=off']);
   assert.deepEqual(hostLaunchArgs({ presentNextRefresh: false }), ['--present-next-refresh=off']);
+});
+
+// Intent (XR2-1101): a running host whose FFmpeg libraries are missing says Video is off, not that it was built before video.
+test('a host that reports missing video libraries says why Video is off', () => {
+  const runner = new HostRunner(async () => [], async () => {});
+  const state = runner as unknown as { s: { phase: string; status: unknown }; host: unknown };
+  state.s.phase = 'running';
+  state.host = { pid: 1 };
+  state.s.status = { videoCapture: true };
+  assert.equal(runner.videoAvailability(), null);
+  state.s.status = { videoCapture: false, videoOff: "Video is off: FFmpeg's avcodec-62.dll is not beside the app." };
+  assert.equal(runner.videoAvailability(), "Video is off: FFmpeg's avcodec-62.dll is not beside the app.");
 });

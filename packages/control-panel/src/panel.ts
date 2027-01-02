@@ -57,7 +57,7 @@ import { HEADSET_RUNTIME_ORIGIN, headsetRuntimeIdentity, openHeadsetRuntimeGatew
 import { prepareHeadsetDev } from './headset-dev-prewarm.ts';
 import { HeadsetRuntimeProgress, HeadsetRuntimeTimeout } from './headset-runtime-progress.ts';
 import { HeadsetRunTiming, headsetStep } from './headset-run-timing.ts';
-import { listProviders } from './host-build.ts';
+import { listProviders, resolvedHostFreshness } from './host-build.ts';
 import { rebuildHostInWorker } from './host-build-worker.ts';
 import { takeExclusiveLock } from './private-storage.ts';
 import { staleContributions } from './plugin-native-rebuild.ts';
@@ -76,10 +76,13 @@ import { RecordedInputBroker } from './recorded-input.ts';
 import { HostRunner, type HostLaunchOptions, type RunMode, type RunState } from './host-runner.ts';
 import { settingInUseText, handStatusText } from './plugin-manager.ts';
 import { disabledPluginReferences, pluginByReference, pluginEnabled, pluginOwnsPath, resolvePluginCatalog, discoverProjectCatalog, scopedProjectFolder, type PluginCatalog } from './extension-catalog.ts';
-import { HttpError, readJson, sendJson, type EventHub } from './http.ts';
-import { imageSize, type ScreenshotRecord } from './screenshots.ts';
+import { HttpError, readBody, readJson, sendJson, type EventHub } from './http.ts';
+import { imageSize, userProfileRoot, type ScreenshotRecord } from './screenshots.ts';
 import { HeadsetEyeBroker, takeHeadsetPhoto } from './headset-eye-capture.ts';
 import { ScreenshotService } from './features/screenshots/service.ts';
+import { DEFAULT_VIDEO_FORMAT, VideoFormats, isVideoFormat, queryHost, type VideoFormat } from './video-formats.ts';
+import { readUserPluginConfigState } from './plugin-config.ts';
+import { inspectFragments } from './mp4.ts';
 import { screenshotRoutes } from './features/screenshots/routes.ts';
 import { UpdateFeature } from './features/update/service.ts';
 import type { UpdateRoutePort } from './features/update/contracts.ts';
@@ -277,6 +280,8 @@ function jobPreparation(kind: string, all = false): PanelPreparationRequest | nu
 
 /** The Quest a Wi-Fi Play reached or is waiting for: its adb address and, once read, its private fingerprint. */
 type HeadsetBinding = { serial: string; device?: string };
+
+const RECORDER_PLUGIN = 'bundled:hand-recorder';
 
 /** What the Quest precheck of a headset Run found; the launch core hands it back unread to openOnHeadset. */
 type HeadsetPrecheck = Awaited<ReturnType<Panel['checkHeadsetForRun']>>;
@@ -1180,6 +1185,7 @@ export class Panel {
       clearFreshness: () => { this.freshness = null; },
       clearHeadsetStatus: () => this.clearHeadsetStatus(),
       settingInUse: key => this.settingsInUse.get(key) ?? null,
+      coreConfigChoices: (plugin, key) => plugin === RECORDER_PLUGIN && key === 'videoFormat' ? this.videoFormatChoices() : null,
       pluginDirs: () => this.pluginDirs(),
       nativeProvidersSeam: () => this.nativeProviders,
       nativeProviders: (repo, workspace, presentation) => this.nativeProviders(repo, workspace, presentation),
@@ -3021,6 +3027,28 @@ export class Panel {
   /** The one still a running headset page is asked for (see headset-eye-capture.ts). */
   readonly headsetEyes = new HeadsetEyeBroker();
   private screenshotFeature?: ScreenshotService;
+  private videoFormatsFeature?: VideoFormats;
+  /** The formats this PC's GPU records, probed by the display host and kept per GPU and driver beside the recordings. */
+  /** The Recorder setting's choices: the running display host's own refusal outranks the idle capability probe, which still serves when no app runs. */
+  private async videoFormatChoices(): ReturnType<VideoFormats['choices']> {
+    const refused = this.runner.videoRefusal();
+    return refused ? { options: [], problem: refused } : await this.videoFormats.choices();
+  }
+
+  private get videoFormats(): VideoFormats {
+    return this.videoFormatsFeature ??= new VideoFormats({
+      host: async () => { const host = await resolvedHostFreshness(this.repo, this.workspace); return host.exists ? { exe: host.exe } : { problem: host.hostProblem ?? 'The display host is not built.' }; },
+      query: queryHost,
+      cacheFile: path.join(path.resolve(this.recordingsUserRoot ?? userProfileRoot()), 'recordings', 'video-formats.json'),
+    });
+  }
+  /** The Recorder's Video format setting; a value that is not a known format reads as the default. */
+  private async recorderFormat(): Promise<VideoFormat> {
+    const owner = (await resolvePluginCatalog(this.workspace, this.repo)).selected.find(plugin => plugin.key === RECORDER_PLUGIN);
+    if (!owner) return DEFAULT_VIDEO_FORMAT;
+    const saved = (await readUserPluginConfigState(this.workspace, owner.id, owner.meta.config ?? [])).values.videoFormat;
+    return isVideoFormat(saved) ? saved : DEFAULT_VIDEO_FORMAT;
+  }
   /**
    * Recordings library root for photos and the Recorder's Hands takes; tests set it to a disposable folder so they never read
    * the user's real recordings. Read when the photo store is made and when the Recorder activates, so set it before either.
@@ -3033,6 +3061,19 @@ export class Panel {
       run: () => this.runner.state(),
       capturePreviewPage: () => this.runner.capturePreviewPage(),
       captureHostPage: target => this.runner.captureHostPage(target),
+      videoHost: {
+        availability: () => this.runner.videoAvailability(),
+        owner: () => this.runner.videoOwner(),
+        writerPid: () => this.runner.videoWriterPid(),
+        start: (file, format, owner, fileId) => this.runner.startHostVideo(file, format, owner, fileId),
+      },
+      videoFormat: () => this.recorderFormat(),
+      videoFormats: async () => {
+        const refused = this.runner.videoRefusal();
+        if (refused) return { formats: [], reason: refused };
+        const offer = await this.videoFormats.offered();
+        return { formats: offer.formats, reason: offer.reason || undefined };
+      },
       captureHeadset: async (target, size = HEADSET_PHOTO_SIZE) => {
         const quest = this.headsetShot;
         if (!quest) throw new HttpError(409, 'The headset is not connected to this run yet');
