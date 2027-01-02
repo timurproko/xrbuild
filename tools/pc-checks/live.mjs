@@ -57,7 +57,7 @@ export const LIVE_STEPS = {
     change('Dot None', dots(false, false), 'Aim at a button. Is the dot gone?', 'Dot Mode', 'None'),
   ],
   input: [
-    question('Controllers only', 'Hold both controllers. Do you see a ray and a model in each hand?'),
+    question('Controllers only', 'Hold both controllers. Do you see a ray and model in each hand?'),
     change('Hands added', { hands: true }, 'Put down the controllers and touch a button. Did it press?', 'Input', 'Hands and Controllers'),
     question('Picked up', 'Pick up both controllers. Are both rays and models back?'),
     change('Controllers removed', { controllers: false }, 'Did the controller rays and models disappear?', 'Input', 'Hands'),
