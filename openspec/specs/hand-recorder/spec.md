@@ -722,6 +722,11 @@ A clip SHALL be written as fragments and kept with a reason when it ends early. 
 - **WHEN** free space falls below 256 MiB during a recording
 - **THEN** the recording stops, the clip stays playable and says the disk was almost full
 
+#### Scenario: An interrupted video Delete
+- **WHEN** a process ends after moving a video file for Delete and before removing all of its records
+- **THEN** Recordings still lists the other clips, and recovery finishes that Delete only for the matching reservation and the ended local holder
+- **AND** a conflicting file or a live, remote or unverifiable claim is left alone
+
 ### Requirement: Video format setting
 
 The Recorder's settings SHALL offer a Video format choice (MP4 · H.264 by default, HEVC and AV1) that lists only the formats this PC's GPU records, applies to the next video, and keeps a saved format that is no longer offered visible as not offered.
