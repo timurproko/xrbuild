@@ -23,8 +23,13 @@ type ChromeRequest = {
   error: string | null; canceled: boolean | null; blockedReason: string | null;
 };
 type LogEntry = { ms: number; source: string; level: string; text: string };
+type SentCommand = { method: string; expression: string | null; sentMs: number | null };
+type TimedOutCommand = SentCommand & { timeoutMs: number; timedOutMs: number; lateReplyMs: number | null };
 
-const HTTP_ROWS = 64, CHROME_ROWS = 256, LOG_ROWS = 32;
+const HTTP_ROWS = 64, CHROME_ROWS = 256, LOG_ROWS = 32, COMMAND_ROWS = 16, TIMED_OUT_ROWS = 8, STALL_ROWS = 32;
+// The test process samples its own event loop this often, and keeps a sample that ran at least STALL_MS late.
+const SAMPLE_MS = 100, STALL_MS = 250;
+const ADDRESS = /\b(?:https?|wss?|file):\/\/[^\s"'<>]+/gi;
 /** Adds a row to a bounded log; a full log gives up its oldest settled row, never one still open. */
 function keep<T>(rows: T[], row: T, limit: number, settled: (row: T) => boolean): boolean {
   if (rows.length >= limit) {
@@ -42,6 +47,11 @@ function requestAddress(href: string, origin: string | undefined) {
   if (!['http:', 'https:', 'ws:', 'wss:'].includes(parsed.protocol)) return parsed.protocol;
   return (parsed.origin === origin ? parsed.pathname : parsed.origin + parsed.pathname).slice(0, 512);
 }
+/** What a command asked the page to run, without addresses and cut to 200 characters; null for other commands. */
+function commandExpression(params: any) {
+  const code = params?.expression ?? params?.functionDeclaration;
+  return typeof code === 'string' ? code.replace(ADDRESS, '[URL omitted]').replace(/\s+/g, ' ').trim().slice(0, 200) : null;
+}
 
 export function observeBrowserFailure(now = () => performance.now()) {
   const started = now();
@@ -50,6 +60,22 @@ export function observeBrowserFailure(now = () => performance.now()) {
   let firstNavigation: ReturnType<typeof observeNavigation> | undefined;
   let currentNavigation: ReturnType<typeof observeNavigation> | undefined;
   let networkError: string | null = null;
+  // DevTools commands by the fixture's key, from sending until Chrome replies or the command's time runs out.
+  const inFlight = new Map<number, SentCommand>(), timedOut: TimedOutCommand[] = [], timedOutKeys = new Map<number, TimedOutCommand>();
+  let lastReply: (SentCommand & { repliedMs: number }) | null = null;
+  // A sample that runs late is time this process read no reply and fired no timer: a command's time can run out
+  // across such a stall although Chrome answered it in time.
+  const eventLoop = { sampleMs: SAMPLE_MS, longestLateMs: 0, stalls: [] as { endedMs: number; lateMs: number }[], dropped: 0 };
+  let sampledAt = now();
+  const sampler = setInterval(() => {
+    const at = now(), lateMs = Math.round(at - sampledAt - SAMPLE_MS);
+    sampledAt = at;
+    eventLoop.longestLateMs = Math.max(eventLoop.longestLateMs, lateMs);
+    if (lateMs < STALL_MS) return;
+    if (eventLoop.stalls.length >= STALL_ROWS) { eventLoop.stalls.shift(); eventLoop.dropped++; }
+    eventLoop.stalls.push({ endedMs: elapsed(), lateMs });
+  }, SAMPLE_MS);
+  sampler.unref();
 
   function observeNavigation(url: URL | null) {
     const requests: HttpRequest[] = [], documents: HttpRequest[] = [];
@@ -164,19 +190,44 @@ export function observeBrowserFailure(now = () => performance.now()) {
       if (firstNavigation !== currentNavigation) firstNavigation?.chromeEvent(method, params);
     },
     networkUnavailable() { networkError = 'Could not enable Chrome Network events'; },
+    /** The fixture sent command `key`; `previous` is its key when it went before to a page that has since left. */
+    sent(key: number, method: string, params: object, previous?: number) {
+      if (previous !== undefined) inFlight.delete(previous);
+      inFlight.set(key, { method, expression: commandExpression(params), sentMs: elapsed() });
+    },
+    replied(key: number) {
+      const command = inFlight.get(key);
+      if (command) { inFlight.delete(key); lastReply = { ...command, repliedMs: elapsed() }; }
+      else { const late = timedOutKeys.get(key); if (late) late.lateReplyMs ??= elapsed(); }
+    },
+    /** Command `key` ran out of time; a command that never reached a page has no key. */
+    timedOut(key: number | undefined, method: string, params: object, timeoutMs: number) {
+      const command = key === undefined ? undefined : inFlight.get(key);
+      if (key !== undefined) inFlight.delete(key);
+      if (timedOut.length >= TIMED_OUT_ROWS) return;
+      const row = { method, expression: commandExpression(params), sentMs: command?.sentMs ?? null, timeoutMs, timedOutMs: elapsed(), lateReplyMs: null };
+      timedOut.push(row);
+      if (key !== undefined) timedOutKeys.set(key, row);
+    },
     snapshot(stderr: string, exitCode: number | null, signalCode: string | null) {
       return {
         clock: 'milliseconds since Chrome launch', capturedMs: elapsed(), startup: { ...startup },
         firstNavigation: firstNavigation?.snapshot() ?? null,
         failedNavigation: currentNavigation && currentNavigation !== firstNavigation ? currentNavigation.snapshot() : null,
-        networkError, chrome: {
+        networkError,
+        commands: {
+          lastReply: lastReply && { ...lastReply }, timedOut: timedOut.map(row => ({ ...row })),
+          inFlight: [...inFlight.values()].slice(0, COMMAND_ROWS).map(row => ({ ...row })),
+        },
+        testEventLoop: { ...eventLoop, stalls: eventLoop.stalls.map(stall => ({ ...stall })) },
+        chrome: {
           exitCode, signalCode,
           stderr: stderr.split(/\r?\n/).filter(line => !line.includes('CONSOLE(')).join('\n')
-            .replace(/\b(?:https?|wss?|file):\/\/[^\s"'<>]+/gi, '[URL omitted]'),
+            .replace(ADDRESS, '[URL omitted]'),
         },
       };
     },
-    close() { requestStart.unsubscribe(onRequest); responseFinish.unsubscribe(onResponse); },
+    close() { clearInterval(sampler); requestStart.unsubscribe(onRequest); responseFinish.unsubscribe(onResponse); },
   };
 }
 

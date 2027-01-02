@@ -7,7 +7,7 @@ import { useVoiceAction, useVoiceScene } from '../react.tsx';
 import { VoiceButton, VoiceGlassCard, VoiceOptionTiles, VoiceSegmented, VoiceSlider, VoiceStepBar, VoiceStepper, VoiceSwatches, VoiceSwitch, VoiceTextField } from '../adapters/ui-kit.tsx';
 import { VoicePill } from '../pill/voice-pill.tsx';
 import { Completion, GiftModel, GreetingCard, ShippingLabel, type CardStyle, type GiftKind, type PackKind, type RibbonKind } from './gifts.ts';
-import { COLORS, FIELDS, GIFTS, GO_WORDS, PACKS, REQUIRED, RIBBONS, SCENES, START_OVER, STEP_NAMES, STEP_SCENES, STYLES, type SceneId } from './spec.ts';
+import { COLORS, FIELDS, GIFTS, GO_WORDS, PACKS, QUANTITY_MAX, REQUIRED, RIBBONS, SCENES, START_OVER, STEP_NAMES, STEP_SCENES, STYLES, stepWhy, type SceneId } from './spec.ts';
 
 const BOARD_W = 0.56, BOARD_H = 0.36;
 /** The board's rounded outline; the dimmer is drawn a little nearer than the board, so it is scaled down to end with the board's own corners. */
@@ -244,7 +244,7 @@ function Workshop({ keyboardWhen }: { keyboardWhen?: 'headset' | 'field' }) {
       <Board width={BOARD_W} height={BOARD_H} position={[0, 0, -0.01]} />
       <Label text="Gift Workshop" size={0.0125} weight={700} align="left" position={[LEFT, TOP_Y, 0.001]} />
       <VoiceStepBar voiceId="steps" names={STEP_NAMES} current={G.step} reached={G.reached} lockAtEnd enabled={live} position={[RIGHT - 0.178, TOP_Y, 0]}
-        stepAliases={STEP_NAMES.map((_, index) => GO_WORDS[index] ?? [])} onChange={event => goto(event.index as number)} />
+        stepAliases={STEP_NAMES.map((_, index) => GO_WORDS[index] ?? [])} stepWhy={index => stepWhy(index, G.gift)} onChange={event => goto(event.index as number)} />
       <Slide key={`${G.step}-${round}`}>
         {G.step === 0 && <>
           <Label text="What would you like to send?" size={0.0108} weight={700} align="left" position={[LEFT, 0.118, 0.001]} />
@@ -307,7 +307,7 @@ function Workshop({ keyboardWhen }: { keyboardWhen?: 'headset' | 'field' }) {
           })}
           <SmallGift gift={G.gift || 'box'} color={hex} size={G.size} ribbon={G.ribbon} deco={G.deco} />
           <CardFace text={cardText} width={0.07} height={0.049} position={[0.215, 0, 0.035]} rotation={[0, -0.45, 0.08]} />
-          <VoiceStepper voiceId="quantity" voiceAliases={aliases('quantity')} title="Quantity" titleAbove value={G.quantity} min={1} max={5} unit={['gift', 'gifts']} enabled={live} position={[0.17, -0.085, 0]}
+          <VoiceStepper voiceId="quantity" voiceAliases={aliases('quantity')} title="Quantity" titleAbove value={G.quantity} min={1} max={QUANTITY_MAX} unit={['gift', 'gifts']} enabled={live} position={[0.17, -0.085, 0]}
             onChange={event => update({ quantity: event.value as number })} />
           <Label text="Simulated order: nothing is paid or sent." size={0.0068} weight={500} align="left" tone="muted" position={[LEFT, -0.1, 0.001]} />
           {nav('back', 'Back', LEFT + 0.039, () => goto(G.step - 1))}
@@ -321,7 +321,7 @@ function Workshop({ keyboardWhen }: { keyboardWhen?: 'headset' | 'field' }) {
       </Slide>
       {G.dialog && <>
         <mesh position={[0, -0.006, 0.055]} scale={0.95}><primitive object={dimmerShape} attach="geometry" /><meshBasicMaterial color="#0b0d11" transparent opacity={0.55} depthWrite={false} /></mesh>
-        <VoiceGlassCard voiceId="order" voiceAliases={{ Cancel: controlSpec('order-cancel').aliases!, 'Place order': controlSpec('order-place-order').aliases! }}
+        <VoiceGlassCard voiceId="order" voiceAliases={{ Cancel: controlSpec('order-cancel').aliases!, 'Place order': controlSpec('order-place-order').aliases! }} voiceWindow={{ dismiss: 'Cancel', guarded: ['Place order'] }}
           title="Place the order?" text={orderText} actions={['Cancel', 'Place order']} width={0.3} position={[0, 0.005, 0.07]}
           onAction={event => { if ((event.index as number) === 1) update({ dialog: false, step: 5, reached: 5 }); else update({ dialog: false }); if ((event.index as number) === 1) setReady(false); }} />
       </>}

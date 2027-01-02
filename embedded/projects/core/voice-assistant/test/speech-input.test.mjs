@@ -202,3 +202,43 @@ test('recognition stays within the accuracy bar in every language, one turn per 
   }
   assert.deepEqual(rows.filter(row => row.refused).map(row => row.file), [], 'no sentence in a chosen language is refused');
 });
+
+// One language is turned on for each language here: these tests are about what the words do, and telling short Russian from
+// Ukrainian is XR2-1440's, measured in the accuracy test above.
+const FIVE = ['en', 'ru', 'uk', 'pl', 'de'];
+const heardAs = turns => turns.map(event => event.type === 'turn' ? `${event.turn.language}: ${event.turn.text}` : `refused as ${event.language}: ${event.text}`);
+
+test('recorded speech: Cancel in the order window closes it and undoes nothing, a Quantity of 10 is set and "step number three" opens the Card step, in five languages', async () => {
+  for (const language of FIVE) {
+    const { app, controller, turns } = await rig({ scene: 'review', settings: { languages: [language] } });
+    app.values.set('quantity', 3);
+    app.show('review-dialog');
+    await speak(controller, clip(`${language}-window-cancel.wav`));
+    assert.deepEqual([language, app.current, app.value('quantity')], [language, 'review', 3], heardAs(turns).join(' | '));
+    app.values.set('quantity', 1);
+    await speak(controller, clip(`${language}-quantity-10.wav`));
+    assert.deepEqual([language, app.value('quantity')], [language, 10], heardAs(turns).join(' | '));
+    await speak(controller, clip(`${language}-step-3.wav`));
+    assert.deepEqual([language, app.current], [language, 'card'], heardAs(turns).join(' | '));
+  }
+});
+
+test('recorded speech into a field: next moves on, naming the card style leaves the field and sets it, an ordinary sentence is written and "delete the last word" removes one, in five languages', async () => {
+  for (const language of FIVE) {
+    const { app, controller, turns } = await rig({ scene: 'card', settings: { languages: [language] } });
+    app.registry.setFocus('to');
+    await speak(controller, clip(`${language}-field-name.wav`));
+    const name = app.value('to');
+    assert.ok(name, `${language}: the name is written in To (${heardAs(turns).at(-1)})`);
+    await speak(controller, clip(`${language}-field-next.wav`));
+    assert.deepEqual([language, app.value('to'), app.registry.focus], [language, name, 'from'], heardAs(turns).join(' | '));
+    await speak(controller, clip(`${language}-field-style.wav`));
+    assert.deepEqual([language, app.value('card-style'), app.registry.focus, app.value('from')], [language, 'festive', undefined, ''], heardAs(turns).join(' | '));
+    app.registry.setFocus('to');
+    await speak(controller, clip(`${language}-field-text.wav`));
+    const written = app.value('to');
+    assert.ok(written.startsWith(`${name} `) && written.split(' ').length > name.split(' ').length + 2, `${language}: the sentence is written whole after the name: ${written}`);
+    await speak(controller, clip(`${language}-delete-word.wav`));
+    assert.equal(app.value('to'), written.replace(/\s*\S+$/u, ''), `${language}: only the last word goes`);
+  }
+});

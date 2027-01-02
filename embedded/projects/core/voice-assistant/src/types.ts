@@ -17,6 +17,8 @@ export interface ControlState {
   hover?: boolean;
   /** It has the keyboard or controller focus. */
   focus?: boolean;
+  /** Why it is turned off, in a few words ("Choose a gift first"): voice says it when it is asked to use the control. */
+  why?: string;
 }
 
 /**
@@ -37,6 +39,20 @@ export interface VoiceControl {
   required?: boolean;
   /** A button that moves the app on: it is refused while a required text control is empty. */
   submit?: boolean;
+  /**
+   * The window this control belongs to. While a control of a window is on screen (a dialog: while it is open), only that
+   * window's controls take voice: nothing behind it reacts, and the words for cancel, close and no press its `dismiss` control.
+   */
+  window?: string;
+  /** The control that closes its window without doing anything, such as Cancel. */
+  dismiss?: boolean;
+  /**
+   * It does what cannot be taken back, such as placing an order. Voice uses it only when the person says its own name or one of
+   * its aliases, never on the commands model's guess, and never in a sentence that says no.
+   */
+  guarded?: boolean;
+  /** Its place in a numbered row, as a step of a step bar: "step 3" and "the third step" press it. */
+  step?: number;
   read(): ControlState;
   perform(action: ControlAction): void;
   /** Shows that voice just changed this control (on) and takes it away again (off). Drawn with the kit control's own parts. */
@@ -69,6 +85,8 @@ export interface VoiceAction {
   perform(args: Record<string, string | number>): void;
   /** Puts things back. An action without it is refused by Undo and says so. */
   undo?(args: Record<string, string | number>): void;
+  /** It cannot be taken back, such as starting over: voice runs it only on its own names, never on the commands model's guess. */
+  guarded?: boolean;
 }
 
 /** The screen as data: `buildTools` turns it into the functions the model reads, and `contextText` into the lines the developer view shows. */
@@ -97,10 +115,13 @@ export type CheckedAction =
   | { kind: 'undo'; call: RawCall };
 
 export interface Refusal { call: RawCall; reason: string; code: RefusalCode; /** The required controls that are empty. */ missing?: string[] }
-export type RefusalCode = 'unknown-function' | 'unknown-control' | 'not-visible' | 'disabled' | 'wrong-kind' | 'bad-value' | 'out-of-range' | 'missing-argument' | 'unknown-option' | 'missing-required';
+export type RefusalCode = 'unknown-function' | 'unknown-control' | 'not-visible' | 'disabled' | 'wrong-kind' | 'bad-value' | 'out-of-range' | 'missing-argument' | 'unknown-option' | 'missing-required' | 'behind-window' | 'guarded';
 
-/** Several controls fit what was said, so the person chooses. */
-export interface Ambiguity { call: RawCall; question: string; candidates: Array<{ id: string; label: string }> }
+/**
+ * Several controls fit what was said, so the person chooses; or, with `fills` `option`, the control is clear and its value is
+ * not, so the person chooses among its options.
+ */
+export interface Ambiguity { call: RawCall; question: string; candidates: Array<{ id: string; label: string; aliases?: readonly string[] }>; fills?: 'control' | 'option' }
 
 export interface CheckResult { actions: CheckedAction[]; refused: Refusal[]; ambiguous: Ambiguity[] }
 

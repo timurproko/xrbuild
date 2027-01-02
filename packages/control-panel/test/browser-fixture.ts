@@ -103,14 +103,16 @@ export async function withBrowser(run: (browser: BrowserSession) => Promise<void
     const shownPage = () => [...pages].filter(([, page]) => page.subtype !== 'prerender').at(-1)?.[0];
     const dispatch = (command: Command) => {
       if (command.page && tab && !(command.session = shownPage())) { unsent.add(command); return; }
-      const key = command.key = ++id;
+      const previous = command.key, key = command.key = ++id;
       pending.set(key, command);
+      trace?.sent(key, command.method, command.params, previous);
       try { socket!.send(JSON.stringify({ id: key, method: command.method, params: command.params, ...(command.session ? { sessionId: command.session } : {}) })); }
       catch (error) { pending.delete(key); command.reject(error); }
     };
     socket.addEventListener('message', event => {
       const message = JSON.parse(String(event.data)), command = pending.get(message.id);
       if (message.method) trace?.event(message.method, message.params);
+      else if (typeof message.id === 'number') trace?.replied(message.id);
       if (message.method === 'Target.attachedToTarget' && message.sessionId === tabSession && message.params.targetInfo.type === 'page')
         pages.set(message.params.sessionId, { targetId: message.params.targetInfo.targetId, subtype: message.params.targetInfo.subtype ?? '' });
       if (message.method === 'Target.detachedFromTarget') {
@@ -138,7 +140,10 @@ export async function withBrowser(run: (browser: BrowserSession) => Promise<void
       pending.clear(); unsent.clear();
     });
     const issue = (method: string, params: object, timeoutMs: number, page: boolean, session?: string) => new Promise<any>((resolve, reject) => {
-      const timeout = setTimeout(() => { pending.delete(entry.key!); unsent.delete(entry); reject(new Error(`Timed out: ${method}`)); }, timeoutMs);
+      const timeout = setTimeout(() => {
+        pending.delete(entry.key!); unsent.delete(entry); trace?.timedOut(entry.key, method, params, timeoutMs);
+        reject(new Error(`Timed out: ${method}`));
+      }, timeoutMs);
       const entry: Command = { method, params, page, session,
         resolve: value => { clearTimeout(timeout); resolve(value); }, reject: error => { clearTimeout(timeout); reject(error); } };
       dispatch(entry);
@@ -235,6 +240,9 @@ export async function withBrowser(run: (browser: BrowserSession) => Promise<void
   } catch (error) {
     if (diagnosticsRoot && trace) {
       try {
+        // A reply Chrome sent while this process was stalled is read, a few milliseconds after its command's time ran
+        // out, before the trace is taken; on Windows one turn of the event loop does not read it yet.
+        await new Promise(resolve => setTimeout(resolve, 100));
         await collectBrowserFailure(diagnosticsRoot, socket?.readyState === WebSocket.OPEN ? debugRequest : undefined, navigation,
           trace.snapshot(stderr.toString('utf8'), processHandle.exitCode, processHandle.signalCode));
       } catch (diagnosticsError) { console.error('[browser-fixture] Could not write failure diagnostics:', diagnosticsError); }

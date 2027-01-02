@@ -19,7 +19,9 @@ one function per control, `validator` accepts a call only for a visible, enabled
 and `executor` runs the same handler a click calls. One sentence is one undo step; a button press cannot be taken back.
 `fixed-phrases` reads common commands in English, Russian, Ukrainian, Polish and German before the model is asked, from
 the labels and aliases the app declared; a sentence it does not fully understand goes to the model, and a value several
-controls offer is left to the validator to ask about. The model (FunctionGemma 270M, half-precision weights, 570 MB) runs
+controls offer is left to the validator to ask about. A refusal says why, such as a control's limit. A control may declare a
+`window` and one `dismiss` control in it: while the window is shown only its controls are driven, and a no or cancel word
+presses the dismiss control. A `guarded` control or action runs only when its own words are said, never on a model guess. The model (FunctionGemma 270M, half-precision weights, 570 MB) runs
 in a Web Worker so the page keeps drawing. Its runtime (transformers.js and ONNX Runtime Web) is checked against the
 SHA-256 digests in `src/model/runtime.ts`; no npm package carries it. Managed runs use XR Build's verified workspace store,
 while published pages fetch it from the public host.
@@ -36,7 +38,9 @@ language of the sentences before it unless the whole sentence is clearly another
 sentence in it. Speech is refused only when it is clearly in none of the chosen languages, with "not understood" in
 the person's language and no language named. A sentence ends after 1.6 s
 without new words or speech (sooner in English, Russian and Ukrainian, whose pack hears the end of a turn), so commands
-can follow each other closely. With a text control focused, sentences fill it and "done" returns to commands. Debug topics: Voice and
+can follow each other closely. With a text control focused, sentences fill it unless the whole sentence is a command (`src/dictation.ts`):
+done, next (the next field, then the step's submit button), back, undo, delete the last word or sentence, clear, or another
+control with its value; "write" before a command word writes it. Debug topics: Voice and
 Voice timing (words only with Keep transcripts in logs on). `npx tsx test/speech/measure.mjs` prints word error and latency
 per language on the recorded clips in `test/speech/clips`, which `test/speech/generate.mjs` renders with neural voices.
 

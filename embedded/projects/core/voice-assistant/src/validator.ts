@@ -14,10 +14,18 @@ type Found = { control: VoiceControl } | { refusal: Refusal } | { ambiguity: Amb
  * exists, its control is on screen, enabled and of the right kind, and its values are inside what the control accepts.
  * Nothing here calls the model or reads the page; the same calls on the same screen always give the same answer.
  */
-export function checkCalls(calls: readonly RawCall[], registry: VoiceRegistry): CheckResult {
+export function checkCalls(calls: readonly RawCall[], registry: VoiceRegistry, origin: 'rules' | 'model' = 'rules'): CheckResult {
   const actions: CheckedAction[] = [], refused: Refusal[] = [], ambiguous: Ambiguity[] = [];
   const visible = registry.allControls().filter(control => control.read().visible);
   const refuse = (call: RawCall, code: RefusalCode, reason: string) => refused.push({ call, code, reason });
+  // While a window is open only its controls take voice; what stands behind it does not react.
+  const window = registry.openWindow();
+  // What cannot be taken back runs only on its own words, which the rules read; the model's guess never runs it.
+  const guarded = (call: RawCall, what: { guarded?: boolean }, name: string) => {
+    if (origin !== 'model' || !what.guarded) return false;
+    refuse(call, 'guarded', `Say "${name}" to do that`);
+    return true;
+  };
 
   const find = (call: RawCall, kinds: readonly VoiceControl['kind'][]): Found => {
     const kind = kinds[0], fits = (control: VoiceControl) => kinds.includes(control.kind);
@@ -56,7 +64,7 @@ export function checkCalls(calls: readonly RawCall[], registry: VoiceRegistry): 
 
   const ready = (call: RawCall, control: VoiceControl) => {
     const state = control.read();
-    if (!state.enabled) { refuse(call, 'disabled', `${control.label} is turned off right now`); return null; }
+    if (!state.enabled) { refuse(call, 'disabled', state.why ?? `${control.label} is turned off right now`); return null; }
     return state;
   };
 
@@ -64,7 +72,11 @@ export function checkCalls(calls: readonly RawCall[], registry: VoiceRegistry): 
     const { name } = call;
     if (name === 'undo') { actions.push({ kind: 'undo', call }); return; }
     const custom = registry.action(name);
-    if (custom) return customAction(call, custom);
+    if (custom) {
+      if (window) return refuse(call, 'behind-window', 'Close the open window first');
+      if (guarded(call, custom, custom.aliases?.[0] ?? custom.id.replace(/_/g, ' '))) return;
+      return customAction(call, custom);
+    }
     const kind = FUNCTION_KIND[name];
     if (!kind) return refuse(call, 'unknown-function', `"${name}" is not something this app understands`);
     let found = find(call, Array.isArray(kind) ? kind : [kind]);
@@ -79,7 +91,10 @@ export function checkCalls(calls: readonly RawCall[], registry: VoiceRegistry): 
     }
     if ('refusal' in found) { refused.push(found.refusal); return; }
     if ('ambiguity' in found) { ambiguous.push(found.ambiguity); return; }
-    const { control } = found, state = ready(call, control);
+    const { control } = found;
+    if (window && !window.includes(control)) return refuse(call, 'behind-window', `${control.label} is behind the open window`);
+    if (guarded(call, control, control.label)) return;
+    const state = ready(call, control);
     if (!state) return;
     const push = (action: ControlAction) => actions.push({ kind: 'control', control, action, call });
     switch (name) {
@@ -98,6 +113,13 @@ export function checkCalls(calls: readonly RawCall[], registry: VoiceRegistry): 
         return refuse(call, 'bad-value', `"${wanted}" is not on or off`);
       }
       case 'choose': {
+        // The choice is clear and its value is not: the person is asked which of its options.
+        if (!named(call.args.option) && control.options?.length) {
+          const labels = control.options.map(option => option.label);
+          ambiguous.push({ call, question: `Which ${control.label}: ${labels.slice(0, -1).join(', ')} or ${labels[labels.length - 1]}?`, fills: 'option',
+            candidates: control.options.map(option => ({ id: option.value, label: option.label, aliases: option.aliases })) });
+          return;
+        }
         const option = optionOf(control, call.args.option);
         if (!option) return refuse(call, 'unknown-option', `${control.label} has no option "${call.args.option}"; it offers ${control.options?.map(o => o.label).join(', ')}`);
         return push({ type: 'choose', option: option.value });
@@ -119,9 +141,12 @@ export function checkCalls(calls: readonly RawCall[], registry: VoiceRegistry): 
     let value: number;
     if (call.name === 'set_value') {
       const raw = call.args.value;
+      if (raw === undefined) return refuse(call, 'missing-argument', `Say a number for ${control.label}, ${range.min} to ${range.max}`);
       value = typeof raw === 'number' ? raw : typeof raw === 'string' && raw.trim() !== '' ? Number(raw.replace(',', '.')) : NaN;
       if (!Number.isFinite(value)) return refuse(call, 'bad-value', `"${String(raw)}" is not a number`);
-      if (value < range.min || value > range.max) return refuse(call, 'out-of-range', `${value}${unit} is outside ${range.min} to ${range.max}${unit}`);
+      // The limit said plainly, as the person would read it on the control.
+      if (value > range.max) return refuse(call, 'out-of-range', `${control.label} goes up to ${range.max}${unit}`);
+      if (value < range.min) return refuse(call, 'out-of-range', `${control.label} goes down to ${range.min}`);
     } else {
       const direction = String(call.args.direction ?? '').toLowerCase(), amount = String(call.args.amount ?? 'medium').toLowerCase();
       if (!(DIRECTIONS as readonly string[]).includes(direction)) return refuse(call, 'bad-value', `"${direction}" is not up or down`);
