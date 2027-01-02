@@ -7,7 +7,7 @@ export interface ConsoleDebug {
   setRun(run: unknown): void;
   settingsChanged(projectId?: string | null): void;
   pluginsChanged(): void;
-  [member: string]: any;
+  [member: string]: unknown;
 }
 export function composeLayouts(layouts: unknown): unknown;
 export function createConsoleDebug(options: { origin: string; elements: Record<string, Element | null> }): ConsoleDebug;

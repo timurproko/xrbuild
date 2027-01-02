@@ -23,13 +23,13 @@ export interface ConsoleJob {
   id: number; title?: string; state: string; kind?: string; cancelled?: boolean; cancellable?: boolean; cancelling?: boolean; cancelBlocked?: string;
   error?: string | null; lines?: string[]; fullLog?: boolean; queuedMs?: number | null; startedMs?: number | null; endedMs?: number | null;
   instance?: unknown; background?: boolean; stage?: string | null; lineStage?: string | null; waitingFor?: string | null;
-  [field: string]: any;
+  [field: string]: unknown;
 }
 export interface LogEntry { at: number; source: string; badge: string; level: string; count: number; text: string; debug?: boolean; src?: string; last?: number; seq?: number }
 interface RunLine { text: string; at: number | null }
 interface ActivityEntry { id?: unknown; time: number; source: string; level: string; text: string }
 interface MaintenanceSummary { id: number; state: string; kind?: string }
-interface RunState { phase?: string; startedMs?: number; projectId?: string; [field: string]: any }
+interface RunState { phase?: string; startedMs?: number; projectId?: string; [field: string]: unknown }
 export interface ConsoleHooks { debugSources?(): string[]; report?(error: unknown): void; sourcePreset?: string[] | null }
 type FilterGroup = 'jobStates' | 'levels' | 'sources';
 type OpenOptions = { sources?: Iterable<string>; levels?: Iterable<string> };
@@ -628,7 +628,7 @@ export function mountConsole(target: Document = document, { barView = null, orig
     current = es;
     doc.dispatchEvent(new win.CustomEvent('ds-events', { detail: es }));
     const ctl = new AbortController();
-    const on = (type: string, fn: (data: any) => void) => es.addEventListener(type, (e) => { try { fn(JSON.parse((e as MessageEvent).data)); } catch (error) { console.warn(error); } }, { signal: ctl.signal });
+    const on = <T = unknown>(type: string, fn: (data: T) => void) => es.addEventListener(type, (e) => { try { fn(JSON.parse((e as MessageEvent).data) as T); } catch (error) { console.warn(error); } }, { signal: ctl.signal });
     on('job', (j: ConsoleJob) => {
       if (isMaintenanceAttempt(j)) rememberMaintenance({ id: j.id, kind: j.kind, state: j.state });
       const previous = jobs.get(j.id), prev = sameJobInstance(j, previous) ? previous : undefined;
@@ -664,7 +664,7 @@ export function mountConsole(target: Document = document, { barView = null, orig
       if (r.phase === 'starting' && r.startedMs !== run?.startedMs) runLines = [];
       run = r; debug.setRun(r); renderLogs(); syncItems();
     });
-    on('debug-test-hold', ({ held }) => { testHeld = !!held; syncItems(); });
+    on('debug-test-hold', ({ held }: { held?: unknown }) => { testHeld = !!held; syncItems(); });
     on('run-settings-changed', ({ projectId }: { projectId?: string }) => debug.settingsChanged(projectId));
     on('plugins-changed', () => debug.pluginsChanged());
     detach = () => ctl.abort();
