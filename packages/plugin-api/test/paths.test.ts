@@ -14,7 +14,7 @@ test('path questions follow their owners for a checkout and prepared dependency 
   const core = path.join(root, 'core'), workspace = path.join(root, 'user');
   const write = async (name: string, value: string | object) => { const f = path.join(core, name); await fs.mkdir(path.dirname(f), { recursive: true }); await fs.writeFile(f, typeof value === 'string' ? value : JSON.stringify(value)); };
   const header = 'synthetic header';
-  await write('tools/fetch-deps/deps.lock.json', { 'archive:cef': 'a'.repeat(64), 'nlohmann/nlohmann/json.hpp': createHash('sha256').update(header).digest('hex') });
+  await write('tools/fetch-deps/deps.lock.json', { 'archive:cef': 'a'.repeat(64), 'archive:ffmpeg': 'b'.repeat(64), 'nlohmann/nlohmann/json.hpp': createHash('sha256').update(header).digest('hex') });
   await write('tools/fetch-deps/sources.mjs', '// pinned sources');
   await write('packages/control-panel/package.json', { version: '0.1.0' });
   assert.equal(await coreVersion(core), '0.1.0');
@@ -25,6 +25,8 @@ test('path questions follow their owners for a checkout and prepared dependency 
     const generation = args[1].slice('--output='.length);
     for (const f of ['cmake/FindCEF.cmake', 'include/cef_version.h', 'Release/libcef.dll', 'Release/libcef.lib']) await write(path.relative(core, path.join(generation, 'cef', f)), 'synthetic CEF');
     await write(path.relative(core, path.join(generation, 'cef/.fetched-sha256')), 'a'.repeat(64));
+    for (const f of ['include/libavcodec/avcodec.h', 'bin/avcodec-63.dll', 'bin/avformat-63.dll', 'bin/avutil-61.dll']) await write(path.relative(core, path.join(generation, 'ffmpeg', f)), 'synthetic FFmpeg');
+    await write(path.relative(core, path.join(generation, 'ffmpeg/.fetched-sha256')), 'b'.repeat(64));
     await write(path.relative(core, path.join(generation, 'nlohmann/nlohmann/json.hpp')), header);
   } });
   const dependencies = await coreNativeDependencyRoot(core, workspace);
