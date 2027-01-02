@@ -549,7 +549,7 @@ The Headset tests Live Pointer and Realistic models and Live Input SHALL run eac
 
 #### Scenario: Pointer changes without Stop
 - **WHEN** the Live Pointer step runs
-- **THEN** it turns the Controller switch off and on, sets Ray pointer's Mode to Controllers, Hands, both and None, changes the ray Colour, sets Dot's Mode to Controllers, Hands and None, and changes the dot Style, Scale and Colour while the app runs, asking after each whether it changed within about a second
+- **THEN** it turns the Controller switch off and on, sets Ray pointer's Mode to Controllers, Hands, both and None, changes the ray Colour, sets Dot's Mode to Controllers, Hands and None, and changes the dot Style, Scale and Colour while the app runs, asking after each whether the change is visible
 
 #### Scenario: Saved values after Stop
 - **WHEN** the Live Pointer step stops its run
@@ -584,7 +584,8 @@ Check 14, `render`, SHALL end with a part that starts one copy at the default Re
 - **THEN** the closing line counts only the changes that reached the layer, and says Foveation did not stay when it changed
 
 ### Requirement: Live Pointer checks the dot on the tip of each ray
-Live Pointer SHALL ask, once for a hand ray and once for a controller ray, whether the dot is on the tip of the ray after the wearer points at a button and leans back about 30 cm, with the answers On the tip, Away from the tip, No dot and Could not tell. Each reading of the page's controller diagnostic SHALL give the dot's drawn distance from its ray's tip beside its distance from the aim.
+
+Live Pointer SHALL ask, once for a hand ray and once for a controller ray, whether the dot is on the tip of the ray after the wearer points at a button and leans back about 30 cm, with Yes and No answers and Other if the wearer sees different positions in each eye. Each reading of the page's controller diagnostic SHALL give the dot's drawn distance from its ray's tip beside its distance from the aim.
 
 #### Scenario: Asked for a hand ray and a controller ray
 - **WHEN** the Live Pointer step runs
@@ -980,3 +981,27 @@ Each Debug test SHALL report the substeps of all the steps it runs as one row: t
 #### Scenario: A test with several steps
 - **WHEN** a test runs two steps of three and four substeps
 - **THEN** the run reports seven substeps, and the current step's range inside them, and the row stays in the saved run after it ends
+
+### Requirement: The live Pointer and Input tests judge each answer from its question's readings
+
+Live Pointer and Realistic models and Live Input SHALL judge each answer using only the readings taken while its question was open. A contradiction SHALL fail the affected step and run. An answer that lacks the evidence needed to judge it SHALL leave the affected step and run incomplete unless another finding fails the run.
+
+#### Scenario: An answer agrees with its window
+- **WHEN** a controller and its dot are seen while asked about them but the wearer puts the controller down before answering on the PC
+- **THEN** the answer is confirmed by that question's readings and not contradicted by the controller's later state
+
+#### Scenario: Readings contradict an answer
+- **WHEN** a Yes or No answer claims an outcome its question's readings contradict
+- **THEN** the report marks that answer WRONG and the affected step and run fail
+
+#### Scenario: Evidence is missing
+- **WHEN** the page does not provide the reading needed for an answer, even if a different question recorded it
+- **THEN** that answer is unconfirmed and the affected step and run are incomplete, not failed on that answer
+
+#### Scenario: The wearer is asked a question
+- **WHEN** Live Pointer, Realistic models or Live Input shows a question
+- **THEN** it asks briefly with Yes for the expected outcome and No for its opposite, offering Other only if a real outcome fits neither and the page cannot read it
+
+#### Scenario: All steps start with prerequisites ready
+- **WHEN** either test runs All steps
+- **THEN** its full run fits within five minutes from Play through the result, without a measuring hold after an answer

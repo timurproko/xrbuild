@@ -130,14 +130,17 @@ export function bindVisualResponses(root: THREE.Object3D, profile: ControllerPro
 }
 
 /** Moves the bound nodes for this frame's gamepad. */
-export function applyVisualResponses(bound: readonly BoundResponse[], gamepad: ControllerGamepad | null): void {
+export function applyVisualResponses(bound: readonly BoundResponse[], gamepad: ControllerGamepad | null, diagnose = false): boolean {
+  let buttonMoved = false;
   for (const b of bound) {
     const weight = responseValue(b.layout, componentValues(b.indices, gamepad));
     if (b.layout.valueNodeProperty === 'visibility') { b.value.visible = !!weight; continue; }
     const t = Number(weight);
     b.value.quaternion.slerpQuaternions(b.min!.quaternion, b.max!.quaternion, t);
     b.value.position.lerpVectors(b.min!.position, b.max!.position, t);
+    if (diagnose && b.layout.componentProperty === 'button' && t > 0 && (!b.value.position.equals(b.min!.position) || b.value.quaternion.angleTo(b.min!.quaternion) > 0.001)) buttonMoved = true;
   }
+  return buttonMoved;
 }
 
 // ---- the models in the session ----------------------------------------------------------------------------------------
@@ -213,12 +216,22 @@ export class ControllerModels extends THREE.Group {
     return false;
   }
 
+  get visibleCount(): number {
+    let count = 0;
+    for (const s of this.slots.values()) if (s.shown?.root.visible) count++;
+    return count;
+  }
+
+  buttonMotion = 0;
+  private buttonMoved = false;
+
   /**
    * Places and animates the models for this frame. `toWorld` maps the panel frame (metres) to the scene. A model hides
    * for its own controller's `hidden`, never for another's. Controllers not listed are removed.
    */
-  update(controllers: readonly ControllerModelInput[], toWorld: THREE.Matrix4): void {
+  update(controllers: readonly ControllerModelInput[], toWorld: THREE.Matrix4, diagnose = false): void {
     const present = new Set<number>();
+    let moved = false;
     for (const c of controllers) {
       present.add(c.id);
       let slot = this.slots.get(c.id);
@@ -233,8 +246,10 @@ export class ControllerModels extends THREE.Group {
       this.local.compose(this.p.set(x, y, z), this.q.set(qx, qy, qz, qw), this.one);
       shown.root.matrix.multiplyMatrices(toWorld, this.local);
       shown.root.matrixWorldNeedsUpdate = true;
-      applyVisualResponses(shown.bound, c.gamepad);
+      moved = applyVisualResponses(shown.bound, c.gamepad, diagnose) || moved;
     }
+    if (moved && !this.buttonMoved) this.buttonMotion++;
+    this.buttonMoved = moved;
     for (const [id, slot] of [...this.slots]) if (!present.has(id)) this.drop(id, slot);
   }
 
