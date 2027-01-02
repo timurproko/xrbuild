@@ -16,15 +16,15 @@ The maintainer integration decision accepts these scenarios:
   "archive": "openspec/changes/archive/2027-01-01-add-pc-video-capture/",
   "acceptanceManifest": "openspec/changes/archive/2027-01-01-add-pc-video-capture/acceptance.md",
   "finalizedDate": "2027-01-01",
-  "specBaseSha": "1085540effc09317fdefd3110dc4aae5278ea64e",
+  "specBaseSha": "9bcab418b668595abe813c8466199d5b2833a11a",
   "acceptanceScenarios": [
     "The capture button records a video of an eligible Desktop or Station app run and saves one playable clip.",
     "A stereo run records one eye, and its clip opens in the viewer with one Save… command and no eye switch or Compare.",
     "An interrupted recording keeps a playable part instead of being lost."
   ],
-  "archiveDigest": "e6c007a336a75b09ae5d7260beae7674cff30f4418c9bf3b2aead46bdd5fe7b9",
+  "archiveDigest": "5ff7b5676cc4459cd2919ee0f28305e21d713bf1aae351d1a312a0827520d163",
   "specDigest": "0a5f250006691d9708f08a011a664e64a23b3e430ad39a5a23b72834c06d89ec",
-  "tasksDigest": "93f8ee6376bb1323f89536e19cb22e056fcef3907e60b5f9e5eff94ba7240508",
+  "tasksDigest": "962b9d8a04397aa7757dfe1c30497f9c6e0b3f9fc4fc66a877add5651e79d925",
   "evidenceDigest": "4f53cda18c2baa0c0354bb5f9a3ecbe5ed12ab4d8e11ba873c2f11161202b945",
   "knownGaps": []
 }
