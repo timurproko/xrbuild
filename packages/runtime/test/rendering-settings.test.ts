@@ -167,6 +167,31 @@ test('each eye is drawn through the anti-aliasing passes when present, into its 
   assert.deepEqual(calls.filter((c) => c.startsWith('passes') || c === 'direct' || c.startsWith('viewport')), ['viewport:0', 'passes:800x450', 'viewport:800', 'passes:800x450', 'viewport:0']);
 });
 
+test('only the matching managed stereo test launch draws the two eye patterns', t => {
+  const g = globalThis as typeof globalThis & { __APP_HOST__?: { handProfileRunId: string } };
+  const prior = Object.getOwnPropertyDescriptor(g, 'location'), host = g.__APP_HOST__;
+  t.after(() => {
+    if (prior) Object.defineProperty(g, 'location', prior); else Reflect.deleteProperty(g, 'location');
+    g.__APP_HOST__ = host;
+  });
+  const marks: unknown[][] = [];
+  let scissor: number[] = [], color: unknown;
+  const renderer = {
+    render() {}, setViewport() {}, setScissorTest() {}, state: { buffers: { color: { setMask() {} } } },
+    setScissor: (...rect: number[]) => { scissor = rect; }, setClearColor: (value: unknown) => { color = value; },
+    getClearColor: (value: THREE.Color) => value, getClearAlpha: () => 1, clear: () => marks.push([...scissor, color]),
+  } as unknown as THREE.WebGLRenderer;
+  for (const [run, marker, stereo] of [['test', 'test', true], ['test', '', true], [null, 'test', true], ['next', 'test', true], ['test', 'test', false]] as const) {
+    g.__APP_HOST__ = run ? { handProfileRunId: run } : undefined;
+    Object.defineProperty(g, 'location', { configurable: true, value: new URL(`https://app.local/?app-video-eye-marker=${marker}`) });
+    const view = new StereoRenderer(renderer, { widthM: 0.6, heightM: 0.34, tiltRad: 0, pixelsW: 160, pixelsH: 80 }, stereo, { width: 80, height: 80 });
+    view.render(new THREE.Scene(), new THREE.PerspectiveCamera(), { left: [-.03, 0, .6], right: [.03, 0, .6] });
+    assert.deepEqual(marks.splice(0), run === marker && stereo ? [
+      [10, 60, 10, 10, 0xff00ff], [20, 60, 10, 10, 0x00ffff], [90, 60, 10, 10, 0x00ffff], [100, 60, 10, 10, 0xff00ff],
+    ] : []);
+  }
+});
+
 // Intent: Upscale (Off, 75%, 67%, 50%) and Upscaler (Linear, FSR1) reach every route the other Render fields use, FSR1 is the Type
 // default (the plan's default_type answer) and a saved Linear stays Linear.
 test('Upscale and Upscaler validate, travel as launch parameters and are stamped into built pages', () => {

@@ -1,8 +1,9 @@
-// Reads a recorded clip back with the `ffprobe` shipped beside the display host (`ffmpeg` ships with it but this probe does not run it): when each picture is shown and which picture a seek lands on. The Recorder check has no other way to read a clip (docs/pc-checks.md).
+// Uses the display host's ffprobe for picture timing and seek, and ffmpeg for the Station eye marker.
 import { execFile } from 'node:child_process';
 import { mkdtemp, rm, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import path from 'node:path';
+import { readVideoEye, VIDEO_EYE_SAMPLE_SIZE } from './eye-halves.mjs';
 
 const FRAME_MS = 1000 / 30;
 
@@ -11,14 +12,14 @@ export const toolsBeside = hostExe => {
   return { ffprobe: path.join(folder, 'ffprobe.exe'), ffmpeg: path.join(folder, 'ffmpeg.exe') };
 };
 
-const run = (program, args, signal) => new Promise((resolve, reject) => {
-  execFile(program, args, { windowsHide: true, signal, maxBuffer: 1 << 24, encoding: 'utf8' }, (error, out, err) => error ? reject(Object.assign(new Error(String(err).trim().split(/\r?\n/).at(-1) || error.message), { unavailable: signal.aborted || error.code === 'ENOENT' || error.killed === true || !!error.signal || (typeof error.code === 'number' && (error.code < 0 || error.code > 255)) })) : resolve(out));
+const run = (program, args, signal, encoding = 'utf8') => new Promise((resolve, reject) => {
+  execFile(program, args, { windowsHide: true, signal, maxBuffer: 1 << 24, encoding }, (error, out, err) => error ? reject(Object.assign(new Error(String(err).trim().split(/\r?\n/).at(-1) || error.message), { unavailable: signal.aborted || error.code === 'ENOENT' || error.killed === true || !!error.signal || (typeof error.code === 'number' && (error.code < 0 || error.code > 255)) })) : resolve(out));
 });
 
 /**
  * Reads `bytes` (one clip) and returns its codec and size, how many pictures decode, when they are shown and where a seek to the middle lands, or `{ error }`.
  */
-export async function probeClip(tools, bytes, signal) {
+export async function probeClip(tools, bytes, signal, readEye = false) {
   let folder = null;
   try {
     folder = await mkdtemp(path.join(tmpdir(), 'xrb-clip-probe-'));
@@ -32,13 +33,16 @@ export async function probeClip(tools, bytes, signal) {
     const gaps = times.slice(1).map((time, i) => time - times[i]);
     const middle = (times.at(-1) + FRAME_MS) / 2 / 1000;
     const landed = (await run(tools.ffprobe, ['-v', 'error', '-select_streams', 'v:0', '-read_intervals', `${middle}%+#1`, '-show_entries', 'frame=pts_time', '-of', 'csv=p=0', input], signal)).split(/\r?\n/).find(Boolean);
-    return { codec, width: Number(width), height: Number(height), pictures: times.length, firstMs: times[0], lastMs: times.at(-1), widestGapMs: gaps.length ? Math.max(...gaps) : 0, seekedMs: landed === undefined ? -1 : Number(landed.split(',')[0]) * 1000 };
+    const size = VIDEO_EYE_SAMPLE_SIZE;
+    const marker = readEye ? await run(tools.ffmpeg, ['-v', 'error', '-i', input, '-map', '0:v:0', '-frames:v', '1',
+      '-vf', `scale=${size}:${size}:flags=area`, '-pix_fmt', 'rgb24', '-threads', '1', '-f', 'rawvideo', 'pipe:1'], signal, 'buffer').catch(() => null) : null;
+    return { marker, codec, width: Number(width), height: Number(height), pictures: times.length, firstMs: times[0], lastMs: times.at(-1), widestGapMs: gaps.length ? Math.max(...gaps) : 0, seekedMs: landed === undefined ? -1 : Number(landed.split(',')[0]) * 1000 };
   } catch (error) { return { error: error.message, unavailable: signal.aborted || error.unavailable === true || !error.message || /^E[A-Z]+:/.test(error.message) }; } finally { if (folder) await rm(folder, { recursive: true, force: true }).catch(() => {}); }
 }
 
 /**
  * Words for what a decode shows against the clip's own length: cadence (the widest gap between decoded pictures) and a seek into the
- * middle. Which eye a 3D run's clip holds is not read here: no known left and right picture is recorded, so the check leaves it unproven.
+ * middle. Eye identity is a separate reading.
  */
 export function describeProbe(tag, clip, source, faults = [], missing = []) {
   const lines = [];
@@ -50,6 +54,14 @@ export function describeProbe(tag, clip, source, faults = [], missing = []) {
   if (!Number.isFinite(source.seekedMs) || source.seekedMs < 0 || Math.abs(source.seekedMs - middle) > 1000) faults.push(`${tag}: a seek to the middle ${!(source.seekedMs >= 0) ? 'showed no picture' : 'landed far from the middle'}.`);
   lines.push(`${tag} seek: ${source.seekedMs >= 0 ? (Math.abs(source.seekedMs - middle) <= 1000 ? `a seek to the middle showed the picture at ${(source.seekedMs / 1000).toFixed(1)} s` : `a seek to the middle landed at ${(source.seekedMs / 1000).toFixed(1)} s, far from ${(middle / 1000).toFixed(1)} s`) : 'a seek to the middle showed no picture'}.`);
   return lines;
+}
+
+export function describeEye(tag, marker, faults, missing) {
+  const eye = readVideoEye(marker);
+  const line = `${tag}: eye identity ${eye === 'left' ? 'passed (left eye)' : eye === 'right' ? 'failed (right eye)' : 'not proven'}.`;
+  if (eye === 'right') faults.push(line);
+  if (!eye) missing.push(line);
+  return line;
 }
 
 /** The coded size of a picture: each side rounded down to even, scaled once into the format's limit (H.264 4096x2304, others 8192x4320), as the recorder does. */

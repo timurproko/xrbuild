@@ -327,7 +327,7 @@ export class AppRun {
   /**
    * Starts the app with its saved Run settings and returns once its hand tracking runs. With the hand timeline, a run
    * whose hand tracking ran late starts once more: a TensorRT build it waited for is kept, so the tracker runs at once.
-   * `launch`: host launch options for this run only, `{ syncRender, presentNextRefresh }` (the panel passes them to the host).
+   * `launch`: host launch options for this run only, `{ syncRender, presentNextRefresh, videoEyeMarker }` (the panel admits the test marker only for a test copy).
    */
   async start({ handTimeline, launch }, again = false) {
     this.timeline = { id: null, phase: null };

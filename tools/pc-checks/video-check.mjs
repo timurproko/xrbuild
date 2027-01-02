@@ -1,4 +1,4 @@
-import { probeClip, toolsBeside, describeProbe, describeSource } from './clip-probe.mjs';
+import { probeClip, toolsBeside, describeProbe, describeSource, describeEye } from './clip-probe.mjs';
 import { media, unanswered } from './recording-reads.mjs';
 
 const ROUTE = '/api/screenshots/';
@@ -38,7 +38,7 @@ export async function videoCheck(run, { step, api, sleep, checkSignal }) {
   };
   let stop = false, compared = false;
   step('Open app');
-  await run.start({ handTimeline: false });
+  await run.start({ handTimeline: false, ...(run.copy ? { launch: { videoEyeMarker: true } } : {}) });
   const offered = await read(ROUTE + 'video-formats');
   const formats = FORMATS.filter(format => offered?.formats?.includes(format));
   if (!formats.length) gap(`Video formats: ${offered?.reason || 'not observed or none offered'}.`);
@@ -108,30 +108,34 @@ export async function videoCheck(run, { step, api, sleep, checkSignal }) {
     if (trigger === 'resize' && (clip.state !== 'partial' || !/size/i.test(clip.reason ?? ''))) fail(`${tag}: no partial clip naming the size change.`);
     if (trigger === 'app end' && saved.videos.filter(entry => !listed(before, entry.id)).length !== 1) fail(`${tag}: more than one new clip.`);
     note(`${tag}: saved ${clip.state}, ${(clip.durationMs / 1000).toFixed(1)} s, ${clip.width}x${clip.height}${clip.reason ? ` (${clip.reason})` : ''}.`);
-    if (shown?.stereo) gap(`${tag}: eye identity not proven.`);
-    await readBack(tag, clip, format, shown ? shape(shown) === shape(current) ? shown : null : current);
+    await readBack(tag, clip, format, shown ? shape(shown) === shape(current) ? shown : null : current, shown?.stereo);
   }
 
-  async function readBack(tag, clip, format, shown) {
+  async function readBack(tag, clip, format, shown, stereo) {
     const file = `${ROUTE}video?id=${encodeURIComponent(clip.id)}`;
     const get = async (label, headers) => {
       try { return await media(run.port, file, checkSignal(10_000), headers); }
       catch (error) { (unanswered(error.status) ? gap : fail)(`${tag}: ${label}: ${error.message}.`); return null; }
     };
     const whole = await get('clip download');
-    if (!whole) return;
+    if (!whole) {
+      if (stereo) results.push(describeEye(tag, null, faults, missing));
+      return;
+    }
     const { bytes } = whole;
     const range = await get('byte range', { range: 'bytes=0-1023' });
     if (range) {
       if (range.status !== 206 || !range.bytes.equals(bytes.subarray(0, 1024))) fail(`${tag}: range differs from stored bytes.`);
       else note(`${tag}: byte range matches stored bytes.`);
     }
-    const source = host?.exe ? await Promise.resolve().then(() => probeClip(toolsBeside(host.exe), bytes, checkSignal(20_000))).catch(error => ({ error: error.message, unavailable: true })) : { error: 'No decoder', unavailable: true };
+    const readEye = run.copy && shown?.stereo && stereo && clip.platform === 'station';
+    const source = host?.exe ? await Promise.resolve().then(() => probeClip(toolsBeside(host.exe), bytes, checkSignal(20_000), readEye)).catch(error => ({ error: error.message, unavailable: true })) : { error: 'No decoder', unavailable: true };
     if (source.error) (source.unavailable ? gap : fail)(`${tag} decoded: ${source.error}.`);
     else {
       results.push(...describeSource(tag, { format, dropped: clip.dropped, ...(shown ? { width: shown.eyeW, height: shown.eyeH } : {}) }, source, faults));
       results.push(...describeProbe(tag, clip, source, faults, missing));
     }
+    if (stereo) results.push(describeEye(tag, source.marker, faults, missing));
     const again = await get('repeat download');
     if (again) {
       if (!again.bytes.equals(bytes)) fail(`${tag}: stored bytes changed.`);
