@@ -2124,6 +2124,15 @@ test('a named Headset attempt never attaches to a queued launch, and an unnamed 
     assert.equal(repeat.status, 202);
     assert.equal(repeat.json.id, queued.json.id, 'an unnamed repeat attaches to the queued launch');
     assert.equal((await f.f.request('POST', `/api/jobs/${queued.json.id}/cancel`)).status, 200);
+    await until(async () => ['cancelled', 'failed', 'done'].includes((await f.f.request('GET', `/api/jobs/${queued.json.id}`)).json.state), 'the first launch to end');
+    // A named incumbent is one-use too: the same id again, another id and an unnamed Play are all other launches.
+    const incumbent = await press('attempt-queue-identity-2');
+    assert.equal(incumbent.status, 202);
+    for (const [label, answer] of [['the same id replayed', await press('attempt-queue-identity-2')], ['another id', await press('attempt-queue-identity-3')], ['no id', await press()]] as const) {
+      assert.equal(answer.status, 409, `${label} does not attach to a named incumbent`);
+      assert.equal(answer.json.details?.reason, 'launch-in-progress');
+    }
+    assert.equal((await f.f.request('POST', `/api/jobs/${incumbent.json.id}/cancel`)).status, 200);
   } finally { release(); }
 });
 
@@ -2177,6 +2186,39 @@ test('Jobs Cancel of a queued Headset launch held just before the runner call en
   assert.equal(panel.runner.busy, false);
   assert.equal(launches(adb).length, 0, 'the runner never opened the app');
   void done;
+});
+
+test('Jobs Cancel during hand-correction preparation that then rejects leaves no projection or run state, no global Stop, and Play free', { timeout: 30_000 }, async t => {
+  const f = await headsetFixture(t), { adb, panel } = f;
+  await withRuntime(f);
+  const needed = panel.preparationNeeded.bind(panel);
+  panel.preparationNeeded = async () => true;
+  const artifacts = (panel as any).correctionArtifacts;
+  let reached!: () => void, release!: () => void, held = false;
+  const atPrepare = new Promise<void>(resolve => { reached = resolve; }), gate = new Promise<void>(resolve => { release = resolve; });
+  const prepare = artifacts.prepare.bind(artifacts);
+  artifacts.prepare = async (...args: unknown[]) => { if (!held) { held = true; reached(); await gate; throw new Error('correction preparation failed'); } return prepare(...args); };
+  let stops = 0; const stopRun = panel.stopRun.bind(panel);
+  panel.stopRun = (...args: unknown[]) => { stops++; return (stopRun as any)(...args); };
+  const view = await f.client.view('launcher');
+  const queued = await f.f.request('POST', '/api/projects/launcher/headset-run', { receipt: view.receipt, mode: 'built', token: 'headset-token-1234567890', connection: 'cable' });
+  assert.equal(queued.status, 202);
+  try {
+    await Promise.race([atPrepare, new Promise((_, no) => setTimeout(() => no(new Error('the launch never reached the correction preparation')), 15_000))]);
+    assert.ok(panel.previewProjection, 'the provisional projection is published while preparing');
+    assert.equal((await f.f.request('POST', `/api/jobs/${queued.json.id}/cancel`)).status, 200);
+  } finally { release(); }
+  await until(async () => ['cancelled', 'failed', 'done'].includes((await f.f.request('GET', `/api/jobs/${queued.json.id}`)).json.state), 'the cancelled job to end');
+  assert.equal(panel.previewProjection, null, 'the provisional projection is gone');
+  assert.equal(panel.activeRun, null, 'no active run state is left');
+  assert.equal(stops, 0, 'a launch that reserved nothing never enters the whole panel Stop');
+  assert.equal(launches(adb).length, 0, 'nothing was opened');
+  panel.preparationNeeded = needed;
+  const opened = nextLaunch(adb), again = launchWithAttempt(f, 'attempt-after-rejected-preparation');
+  await Promise.race([opened, again.then(result => { throw new Error(`a fresh Play answered ${result.status} without opening the test page`); })]);
+  await stop(f);
+  await until(async () => (await state(f)).phase === 'idle', 'Stop ends the fresh Run');
+  await again.catch(() => {});
 });
 
 test('a cancel that arrives after the runner is reserved is not a confirmed cancel, and Stop is what ends the Run', { timeout: 25_000 }, async t => {

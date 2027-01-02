@@ -770,6 +770,10 @@ test('a queued Desktop Play is attached only by an identical Play: the admitted 
   await fs.mkdir(path.join(dir, 'dist'), { recursive: true });
   await fs.writeFile(path.join(dir, 'xrb-project.json'), JSON.stringify({ name: copy, kind: 'app', entry: 'dist', inputs: ['mouse', 'keyboard'] }));
   await fs.writeFile(path.join(dir, 'dist/index.html'), '<html><head></head><body>fixture</body></html>');
+  const ordinary = 'ordinary-eye-app', ordinaryDir = path.join(f.workspace, 'projects/unsorted', ordinary);
+  await fs.mkdir(path.join(ordinaryDir, 'dist'), { recursive: true });
+  await fs.writeFile(path.join(ordinaryDir, 'xrb-project.json'), JSON.stringify({ name: ordinary, kind: 'app', entry: 'dist', inputs: ['mouse', 'keyboard'] }));
+  await fs.writeFile(path.join(ordinaryDir, 'dist/index.html'), '<html><head></head><body>fixture</body></html>');
   f.panel.preparationNeeded = async () => true;
   const held = f.panel.jobs.start('web-build', copy, `rebuild: ${copy}`, () => gate.opened);
   const play = (id: string, body: object = {}) => f.client.act(id, 'run', { mode: 'built', ...body });
@@ -791,5 +795,11 @@ test('a queued Desktop Play is attached only by an identical Play: the admitted 
     assert.equal((await play(copy)).status, 409, 'an unmarked Play is not the queued marked one');
     assert.equal((await play(copy, { videoEyeMarker: true })).json.id, marked.json.id);
     assert.equal((await f.client.request('POST', `/api/jobs/${marked.json.id}/cancel`)).status, 200);
+    await f.done(marked.json.id);
+    // An ordinary app is never a test copy: even with a Debug Tests owner present its marker is ignored, so the repeat is the same Play.
+    const ordinaryPlay = await play(ordinary);
+    assert.equal(ordinaryPlay.status, 202);
+    assert.equal((await play(ordinary, { videoEyeMarker: true })).json.id, ordinaryPlay.json.id, 'the marker of an ordinary app does not distinguish, under a test owner');
+    assert.equal((await f.client.request('POST', `/api/jobs/${ordinaryPlay.json.id}/cancel`)).status, 200);
   } finally { gate.open(); await f.done(held.id).catch(() => {}); }
 });

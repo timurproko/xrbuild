@@ -208,13 +208,15 @@ export class RunLaunch<Precheck = unknown> {
     h.previewProjection = { route, token, session, fullscreen, projection,
       projectId: p.id, handPolicy: selection.handPolicy === 'off' ? 'off' : 'webxr', headset, builtDocument };
     h.activeHandPresetId = selection.handPresetId;
-    const previewHands = new LiveHands(selection.handProfile!, selection.handRevision, session);
-    previewHands.envelope.correction = selection.handPolicy === 'off' ? null : await h.correctionArtifacts.prepare(h.repo, h.workspace, selection.handCorrection, session, selection.handSource ? handProviderKey(selection.handSource) : 'webxr', new URL(h.panelUrl!).origin);
-    h.runHandsDelivery.setLiveHands(previewHands, selection.handPostprocessing,
-      { projectId: p.id, projectName: m.name, presetId: selection.handPresetId, presetName: selection.handPresetName }, selection.handCorrection);
     let href = '';
     let checked: ReturnType<RunLaunchPorts<Precheck>['checkHeadsetForRun']> | undefined;
     try {
+      // Preparing the correction is awaited inside the same unwind as the launch: a rejection (or a Stop during it) retires what was published above.
+      const previewHands = new LiveHands(selection.handProfile!, selection.handRevision, session);
+      previewHands.envelope.correction = selection.handPolicy === 'off' ? null : await h.correctionArtifacts.prepare(h.repo, h.workspace, selection.handCorrection, session, selection.handSource ? handProviderKey(selection.handSource) : 'webxr', new URL(h.panelUrl!).origin);
+      launch.throwIfStopped();
+      h.runHandsDelivery.setLiveHands(previewHands, selection.handPostprocessing,
+        { projectId: p.id, projectName: m.name, presetId: selection.handPresetId, presetName: selection.handPresetName }, selection.handCorrection);
       const open = async (address: string, started: (child: ChildProcess) => void, launchCurrent: () => boolean) => {
         const monitors = () => h.monitors();
         if (placement.kind === 'primary') return h.launchBrowser(address, clientPort, placement, fullscreen, { started, current: launchCurrent, monitors, summarized: true, log: line => log(`[panel] ${line}`) });
@@ -293,6 +295,7 @@ export class RunLaunch<Precheck = unknown> {
         return open(wrapper.href, started, current);
       });
     } catch (e) {
+      h.correctionArtifacts.retire(session);
       if (h.previewProjection?.token === token && h.previewProjection.session === session) h.endRun();
       if (launch.stopped) throw new LaunchStopped();
       throw e instanceof HttpError ? e : new HttpError(e instanceof HeadsetError ? 409 : 400, (e as Error).message);
@@ -376,7 +379,14 @@ export class RunLaunch<Precheck = unknown> {
     h.nativeHandPolicy = selection.handPolicy === 'off' ? 'off' : 'native';
     h.activeHandPresetId = selection.handPresetId;
     const nativeHands = new LiveHands(selection.handProfile!, selection.handRevision);
-    nativeHands.envelope.correction = selection.handPolicy === 'off' ? null : await h.correctionArtifacts.prepare(h.repo, h.workspace, selection.handCorrection, nativeHands.envelope.runId, selection.handSource ? handProviderKey(selection.handSource) : 'native', new URL(h.panelUrl!).origin);
+    try {
+      nativeHands.envelope.correction = selection.handPolicy === 'off' ? null : await h.correctionArtifacts.prepare(h.repo, h.workspace, selection.handCorrection, nativeHands.envelope.runId, selection.handSource ? handProviderKey(selection.handSource) : 'native', new URL(h.panelUrl!).origin);
+    } catch (error) {
+      // Nothing is installed yet, so only the published run state and any staged artifact need retiring.
+      h.correctionArtifacts.retire(nativeHands.envelope.runId);
+      if (h.activeRun?.manifest === m) h.endRun();
+      throw error;
+    }
     h.runHandsDelivery.setLiveHands(nativeHands, selection.handPostprocessing,
       { projectId: p.id, projectName: m.name, presetId: selection.handPresetId, presetName: selection.handPresetName }, selection.handCorrection);
     selection.handProfileRun = nativeHands.envelope;
