@@ -1,11 +1,47 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
-import { XrEnvironment, resolveEnvironment } from '../src/xr-environment.ts';
+import { MR_LOOK_DEFAULT, XrEnvironment, mrClear, resolveEnvironment } from '../src/xr-environment.ts';
 
 test('an environment choice is a color; a View type or preset an older build saved is ignored', () => {
   assert.deepEqual(resolveEnvironment({ color: '#ABCDEF' }), { color: '#abcdef' });
   assert.deepEqual(resolveEnvironment({ view: 'hdr', preset: 'studio', color: '#112233' }), { color: '#112233' });
   for (const bad of [undefined, null, {}, { view: 'hdr', preset: 'studio' }, { color: 'red' }, []]) assert.equal(resolveEnvironment(bad), undefined);
+});
+
+test('the MR look is stored beside the Color, left out at its defaults and kept only while it changes the room', () => {
+  assert.deepEqual(resolveEnvironment({ brightness: 60 }), { mr: { ...MR_LOOK_DEFAULT, brightness: 60 } });
+  assert.deepEqual(resolveEnvironment({ color: '#112233', tint: '#3366FF', tintStrength: 40 }), { color: '#112233', mr: { brightness: 100, tint: '#3366ff', strength: 40 } });
+  assert.deepEqual(resolveEnvironment({ mr: { brightness: 50, tint: '#AA0000', strength: 0 } }), { mr: { brightness: 50, tint: '#aa0000', strength: 0 } }, 'a stamped look reads as stored');
+  for (const neutral of [{ tint: '#3366ff' }, { brightness: 100, tintStrength: 0 }, { brightness: 120 }, { tintStrength: -5 }, { mr: { brightness: 100, tint: '#3366ff', strength: 0 } }]) assert.equal(resolveEnvironment(neutral), undefined, JSON.stringify(neutral));
+});
+
+test('MR clears to one premultiplied colour: coverage 1 - b(1 - s), colour s x tint', () => {
+  const near = (actual: number[], expected: number[]) => actual.forEach((v, i) => assert.ok(Math.abs(v - expected[i]) < 1e-9, `${actual} vs ${expected}`));
+  const clear = (brightness: number, strength: number) => mrClear({ brightness, tint: '#ff8000', strength })!;
+  assert.equal(mrClear({ brightness: 100, tint: '#ff8000', strength: 0 }), undefined, 'the room as it is draws nothing');
+  near([clear(50, 0).alpha, ...clear(50, 0).color], [0.5, 0, 0, 0]);
+  near([clear(0, 0).alpha, ...clear(0, 0).color], [1, 0, 0, 0]);
+  near([clear(100, 50).alpha, ...clear(100, 50).color.map(c => c * 0.5)], [0.5, 0.5, 0.5 * 128 / 255, 0]);
+  near([clear(100, 100).alpha, ...clear(100, 100).color], [1, 1, 128 / 255, 0]);
+  // Dimming then tinting leaves room x b(1 - s) + s.T, whatever the room is.
+  const { alpha, color } = clear(50, 50), room = 0.8;
+  near([room * (1 - alpha) + color[0] * alpha], [room * 0.5 * 0.5 + 0.5 * 1]);
+  assert.equal(mrClear({ brightness: 0, tint: '#ff8000', strength: 0 })!.alpha, 1);
+});
+
+test('a live MR look draws and is confirmed only on an MR frame; a Color only on a VR frame', () => {
+  const env = new XrEnvironment(), reports: string[] = [], look = { brightness: 30, tint: '#ff9a4a', strength: 10 };
+  env.enter(undefined); inSession(env);
+  env.reply({ environment: { requestId: 'm', mr: look, remainingMs: 8000 }, session: 1, polledAt: performance.now() });
+  env.beforeFrame(true, false); env.afterFrame(s => reports.push(s), true, false);
+  assert.equal(env.shownMr, undefined); assert.deepEqual(reports, [], 'a VR frame shows no MR look');
+  env.beforeFrame(false, true); env.afterFrame(s => reports.push(s), false, true);
+  assert.deepEqual(env.shownMr, look); assert.deepEqual(reports, ['environment:m:ok']);
+  env.settle('m', true);
+  env.beforeFrame(false, true); assert.deepEqual(env.shownMr, look, 'the host counting it keeps it as the confirmed look');
+  env.reply({ environment: ask('c', '#00ff00'), session: 1, polledAt: performance.now() });
+  env.beforeFrame(false, true); env.afterFrame(s => reports.push(s), false, true);
+  assert.deepEqual(reports, ['environment:m:ok'], 'a Color request is not confirmed by an MR frame');
 });
 
 const ask = (id: string, color = '#ff0000', remainingMs = 8000) => ({ requestId: id, color, remainingMs });

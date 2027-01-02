@@ -17,8 +17,12 @@ export interface RunSwitchModel {
 
 export interface GeneralModel { dropdowns: Array<SelectModel & { label: string; modeStatus?: string; modeAnnouncement?: string }>; switches: RunSwitchModel[]; modeWarning?: string | null; environment?: EnvironmentModel | null }
 
-/** The Environment group under Output: the Color swatch, and the status while the headset confirms it. */
-export interface EnvironmentModel { colour: { name: string; swatchLabel: string; value: string; disabled: boolean }; status: string; warning: string | null }
+/** The Environment group under Output: VR's Color swatch or MR's Brightness and Tint, and the status while the headset confirms a change. */
+export interface EnvironmentSlider { name: string; value: number; min: number; max: number; step: number; disabled: boolean }
+export interface EnvironmentModel { colour?: { name: string; swatchLabel: string; value: string; disabled: boolean };
+  /** MR's Brightness and Tint: a swatch and its Strength */
+  mr?: { brightness: EnvironmentSlider; tint: { name: string; swatchLabel: string; value: string; disabled: boolean }; strength: EnvironmentSlider };
+  status: string; warning: string | null }
 
 export interface MouseModel {
   cursor: SelectModel;

@@ -140,13 +140,15 @@ export interface HeadsetSettings {
   controllerRay?: boolean;
   /** the ray's colour and the dot's look; each field unset reads as today's look (`DEFAULT_POINTER_LOOK`) */
   pointer?: Partial<PointerLook>;
-  /** the Color VR shows behind the app when it sets no background of its own; unset is the app's own look */
+  /** the Color VR shows behind the app when it sets no background of its own, and what MR shows over the room; unset is the app's own look */
   environment?: StoredEnvironment;
   /** what the session shows behind the app: `mr` (unset) the room when the browser can, or `vr` the app's own background */
   mode?: HeadsetMode;
 }
 /** The saved Headset Environment. An earlier build also saved a View type and an HDR preset; they are accepted and read as Color. */
-export interface StoredEnvironment { color?: string; view?: string; preset?: string }
+export interface StoredEnvironment { color?: string; view?: string; preset?: string;
+  /** MR only, each left out at its default: Brightness 0 to 100 (100), Tint colour, Tint Strength 0 to 100 (0) */
+  brightness?: number; tint?: string; tintStrength?: number }
 export const HEADSET_MODES = ['vr', 'mr'] as const;
 export type HeadsetMode = typeof HEADSET_MODES[number];
 export const CONTROLLER_MODES = ['realistic', 'simple', 'off'] as const;
@@ -168,6 +170,8 @@ export function environmentErrors(value: unknown): [string, string][] {
   const out: [string, string][] = [];
   for (const [key, v] of Object.entries(value)) {
     if (key === 'color') { if (!isEnvironmentColor(v)) out.push([key, 'headset.environment.color must be a colour like #ffffff']); }
+    else if (key === 'brightness' || key === 'tintStrength') { if (typeof v !== 'number' || !Number.isFinite(v) || v < 0 || v > 100) out.push([key, `headset.environment.${key} must be a number from 0 to 100`]); }
+    else if (key === 'tint') { if (!isEnvironmentColor(v)) out.push([key, 'headset.environment.tint must be a colour like #ffffff']); }
     else if (key !== 'view' && key !== 'preset') out.push([key, `headset.environment.${key} is not an environment setting`]);
   }
   return out;

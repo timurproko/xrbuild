@@ -18,7 +18,7 @@ export interface HeadsetValues {
   controllerRay?: boolean;
   pointer?: Partial<PointerLook>;
   mode?: 'vr' | 'mr';
-  environment?: { color?: string };
+  environment?: { color?: string; brightness?: number; tint?: string; tintStrength?: number };
 }
 /** The app manifest fields a portable Run payload reads and writes; the server's Manifest carries each of them. */
 export interface PortableManifest extends PlatformManifest, RenderManifest {

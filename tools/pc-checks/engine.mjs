@@ -47,6 +47,7 @@ export { playClock, until } from './play-clock.mjs';
 import { until } from './play-clock.mjs';
 import { eyesCheck } from './eyes-check.mjs';
 import { environmentCheck } from './environment-check.mjs';
+import { environmentMrCheck } from './environment-mr-check.mjs';
 import { isWakeEvidence } from './wake-evidence.mjs';
 import { CAMERA_IMAGES, INPUT_VARIANTS, SETTLE_S, SHAKE_SYNC, SHAKE_VARIANTS, SMOOTHING, lowest, pacingSummary, phaseSummary, sampleTable, settledTimeline, signed,
   eyeWidthFaults, eyeWidthGaps, eyeWidthResults, inputsFaults, inputsGaps, inputsResults, presentGaps, presentResults, shakeResults, shakeSyncGap, RENDER_VARIANTS } from './summaries.mjs';
@@ -99,6 +100,7 @@ export const CHECKS = withSplits([
   { id: 'wake', title: 'Play on a sleeping headset', about: () => `lets the Quest fall asleep, presses Play over the cable without touching the headset, checks that Play wakes it and the app draws, then leaves the headset off with the app open until adb has read it asleep for a minute, at most 3 minutes, and reports whether the run is still going`, minutes: 4 },
   { id: 'headset-package', number: 16, title: 'Embedded Headset package', about: () => 'opens the prepared UI Kit package on the Quest, reopens it with Wi-Fi off and checks its server after 3 minutes off-head', minutes: 5 },
   { id: 'environment', number: 38, debugOnly: true, title: 'VR Environment: Color and HDR', seconds: 8, minutes: 5, about: () => 'compares Color and HDR on the Quest with prepared packages and off-head frame readings' },
+  { id: 'environment-mr', number: 39, debugOnly: true, title: 'MR Environment: Brightness and Tint', seconds: 8, minutes: 5, about: () => 'compares the room as it is with Brightness 50% and Tint 50% on the Quest: GPU time read over the cable and frame times off-head, then one look' },
   { id: 'mode', number: 17, title: 'Headset VR and MR', seconds: 8, about: s => `starts in MR over cable with XR Build Dev and the Dev server, checks VR, then returns to MR; up to two minutes worn, with ${s} s per appearance`, minutes: 5 },
   { id: 'inputs', number: 18, title: 'Headset Hands and Controllers', seconds: 40, about: s => `starts the test copy of the app on the Quest three times (Hands only, Controllers only, Both), holding each for ${s} s while you pick up and put down controllers and raise your hands, and logs which hands, controllers and only-tracked controllers the session reported`, minutes: 6 },
   { id: 'installed-package', number: 19, title: 'Installed Windows package', seconds: 60, about: s => `runs the installed executable, waits for hands, then records ${s} s and its fresh host log`, minutes: 7 },
@@ -527,6 +529,14 @@ export class AppRun {
       this.started = false;
       this.note(`Stop left the panel idle after ${connection}. Check that the headset left XR.`);
     }
+  }
+
+  /** The saved MR Environment of the test copy's Headset Run values (Brightness, Tint Strength), or none when `environment` is null. */
+  async setHeadsetEnvironment(environment) {
+    let view = await api(this.port, 'GET', `/api/projects/${this.id}/portable-run`);
+    if (view.platform !== 'headset') view = await this.runOnDesktop(view, 'headset');
+    const { environment: _was, ...general } = view.values.general ?? {};
+    await api(this.port, 'PUT', `/api/projects/${this.id}/portable-run`, { action: 'write', platform: 'headset', revision: view.workingRevision, values: { ...view.values, general: { ...general, mode: 'mr', ...(environment ? { environment } : {}) } } });
   }
 
   /** `profiler`: a GpuProfiler (gpu-profiler.mjs) traced once per Foveation step, after its readback and before its hold. */
@@ -999,6 +1009,12 @@ const RUNNERS = {
       results.push(moved ? `${part.name}: moved on by the person before the new ${platform} run was confirmed.` : `${part.name}: confirmed a new ${platform} run.`);
     }
     return { results };
+  },
+  async 'environment-mr'(run, options, step) {
+    const { profiler, reason } = await openGpuProfiler(await panelAdb(run.workspace));
+    if (reason) run.note(`GPU profiler unavailable: ${reason}.`);
+    try { return await environmentMrCheck(run, options, { step, begin, withRelaunch, ask, answer: context().answer, signal: context().signal, profiler: profiler ?? null }); }
+    finally { await profiler?.finish(); }
   },
   async environment(run, options, step) {
     return environmentCheck(run, options, { step, begin, withRelaunch, ask, answer: context().answer, signal: context().signal });
@@ -1950,7 +1966,7 @@ async function captureCheck(options) {
     }
     run.wear = context().wear;
     // A Turn wait or Tracker tuning step begins at its replay, after the setup checks.
-    if (!['record', 'mode', 'turn', 'tune', 'environment'].includes(family) && partsFor(check.id).length === 1) begin(options, partsFor(check.id)[0].id);
+    if (!['record', 'mode', 'turn', 'tune', 'environment', 'environment-mr'].includes(family) && partsFor(check.id).length === 1) begin(options, partsFor(check.id)[0].id);
     outcome = await RUNNERS[family](run, options, step);
   };
   const io = context(), headset = (options.platform ?? platformsFor(check.id)[0]) === 'headset';
@@ -1974,7 +1990,7 @@ async function captureCheck(options) {
     }
     if (outcome) context().measurements?.(outcome);
     const logs = await run?.close().catch(error => { failure ??= error; return null; }) ?? { panelLines: [], hostLines: null };
-    const putBack = !['headset', 'render', 'wake', 'mode', 'environment', 'eyes', 'inputs', 'connection', 'pointer-input', 'voice-microphone'].includes(family) && run ? await run.restorePlatform() : null;
+    const putBack = !['headset', 'render', 'wake', 'mode', 'environment', 'environment-mr', 'eyes', 'inputs', 'connection', 'pointer-input', 'voice-microphone'].includes(family) && run ? await run.restorePlatform() : null;
     if (page) { try { fs.writeFileSync(page.file, page.text); } catch (error) { failure ??= error; log.record(`Could not restore the test copy's page: ${error.message}`); } }
     step('results');
     log.say(LINE);

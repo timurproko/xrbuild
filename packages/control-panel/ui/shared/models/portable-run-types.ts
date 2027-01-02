@@ -19,8 +19,8 @@ export interface GeneralDesktop extends GeneralHost { frameGovernor?: boolean; f
 export interface GeneralHeadset { inputs?: HeadsetInput[]; handRay?: boolean; controllerModels?: 'off' | 'realistic' | 'simple'; controllerRay?: boolean; mode?: 'vr' | 'mr'; environment?: PortableEnvironment }
 /** Both controllers' bindings, whole: an input a hand does not name does nothing. Absent, the app's own mapping applies. */
 export type PortableControllers = SchemaBindings;
-/** The headset's VR Environment: the Color behind the app. */
-export interface PortableEnvironment { color?: string }
+/** The headset's Environment: VR's Color behind the app, and what MR puts over the room (each MR value is left out at its default). */
+export interface PortableEnvironment { color?: string; brightness?: number; tint?: string; tintStrength?: number }
 /** The headset's ray colour and dot look (`headset.pointer`); an absent field is today's look. */
 export interface PortablePointer { rayColor?: string; rayDot?: boolean; dotStyle?: 'dot' | 'ring' | 'ring-dot'; dotScale?: number; dotColor?: string; handDot?: boolean; controllerDot?: boolean }
 /** The Windows package data folder's Domain; an explicit empty one means no Domain. */

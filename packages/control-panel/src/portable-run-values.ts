@@ -49,10 +49,13 @@ const main = group({ domain: (value, field) => {
 } });
 const mouse = group({ cursor: when(isCursorStyle), cursorScale: (value, field) => isCursorScale(value) ? Number(value.toFixed(1)) : refuse(field) });
 const pointer = group({ rayColor: when(isPointerColor), rayDot: bool, dotStyle: when(isPointerDotStyle), dotScale: (value, field) => isCursorScale(value) ? Number(value.toFixed(1)) : refuse(field), dotColor: when(isPointerColor), handDot: bool, controllerDot: bool });
-/** Only the color is kept: a View type or preset an earlier build saved reads as Color and is dropped. */
+/** The Color (VR) and the MR look, each kept only when set: a View type or preset an earlier build saved reads as Color and is dropped. */
 const environment: Field = (value, field) => {
-  const source = plainRecord(value, field, ['view', 'color', 'preset']);
-  return 'color' in source ? { color: isPointerColor(source.color) ? source.color.toLowerCase() : refuse(`${field} color`) } : undefined;
+  const source = plainRecord(value, field, ['view', 'color', 'preset', 'brightness', 'tint', 'tintStrength']);
+  const percent = (key: string) => typeof source[key] === 'number' && Number.isFinite(source[key]) && source[key] >= 0 && source[key] <= 100 ? source[key] : refuse(`${field} ${key}`);
+  const color = (key: string) => isPointerColor(source[key]) ? source[key].toLowerCase() : refuse(`${field} ${key}`);
+  const kept = Object.fromEntries([...('color' in source ? [['color', color('color')]] : []), ...('brightness' in source ? [['brightness', percent('brightness')]] : []), ...('tint' in source ? [['tint', color('tint')]] : []), ...('tintStrength' in source ? [['tintStrength', percent('tintStrength')]] : [])]);
+  return Object.keys(kept).length ? kept : undefined;
 };
 const hands = required('presetId', when(value => validHandPresetId(value) && value !== 'default'));
 const debug = group({ layoutIds: (value, field) => {

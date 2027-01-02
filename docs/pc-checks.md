@@ -109,6 +109,10 @@ Live Pointer and Input is two tests, both from **Debug → Test** only, because 
 
 In **Debug → Tests**, choose **VR Environment: Color and HDR** and an app. Build both matched packages under Prerequisites before Play. The check measures Color and HDR through private headset test launches off-head and asks for a brief visual check of HDR. Results report the package sizes, launch-to-first-observed-frame, HDR load time and frame times, or say missing when a reading was not obtained. The headset timings are from the test launch, not an installed package. Ordinary Environment controls remain Color-only.
 
+### Compare the MR Environment look on the Quest
+
+In **Debug → Tests → Headset**, choose **MR Environment: Brightness and Tint** and an app, then press Play. The test copy starts on the Quest in MR twice, off-head, once with the room as it is and once with Brightness 50% and Tint 50%. Each time it reads the Quest's GPU time over the cable with Meta's GPU profiler and the frame times the page reports, and names the Quest. It then asks you once, wearing the headset, whether the room is darker and tinted orange. Results give the p95 GPU time of both and the cost of the look against the bar of 0.2 ms, and say missing where a reading was not obtained; a cost over the bar is reported as a fault. Run it on a Quest 2 and on a Quest 3. It takes about 2.5 minutes.
+
 ### Run an installed Windows package
 
 1. Install the package you were given. Close any running package and stop any app running through the panel so the

@@ -69,12 +69,25 @@ test('the live Environment: bound to its Output, session and lifetime; refused f
     assert.equal(receipt(99), 205, 'while a report that did not count stays refused');
     assert.equal(held().confirmedEnvironment.color, '#aabbcc', 'another request id confirms nothing');
 
+    // An MR look is for Output MR alone, and a request names a Color or a well-formed look.
+    const look = { brightness: 40, tint: '#ff9a4a', strength: 25 };
+    const askLook = async (n: number, mr: unknown) => ({ environment: { requestId: id(n), document, sent: Date.now() + n, output: await output(), mr } });
+    const notMr = await put(await askLook(30, look));
+    assert.equal(notMr.status, 409); assert.match(notMr.json.error, /only while Output is MR/);
+
     // Output MR confirmed: exactly the MR refusal, with the confirmed color kept.
     panel.setRuntimeSettings('launcher', { headset: { ...held(), confirmedMode: { requestId: id(8), document, mode: 'mr' } } });
     const mr = await put(await ask(9, '#ff00ff'));
     assert.equal(mr.status, 409); assert.equal(mr.json.error, 'Environment is hidden while Output is MR; it was not applied');
     assert.equal(held().confirmedEnvironment.color, '#aabbcc');
     assert.equal((await f.get('launcher')).manifest.headset, undefined, 'nothing is saved');
+    for (const bad of [{ ...look, brightness: 101 }, { ...look, tint: 'red' }, { ...look, strength: -1 }, { brightness: 10 }, {}, { ...look, extra: 1 }]) assert.equal((await put(await askLook(31, bad))).status, 400, JSON.stringify(bad));
+    assert.equal((await put(await askLook(32, look))).status, 200, 'Output MR takes the look');
+    assert.deepEqual({ ...(await reply()).environment, remainingMs: undefined }, { requestId: id(32), mr: look, remainingMs: undefined });
+    assert.equal(receipt(32), 204);
+    assert.deepEqual([held().confirmedEnvironment.mr, held().confirmedEnvironment.color], [look, '#aabbcc'], 'its frame confirms the look and keeps the confirmed Color');
+    assert.deepEqual((await reply()).environmentConfirmed, { requestId: id(32), color: '#aabbcc', mr: look });
+    assert.equal((await f.get('launcher')).manifest.headset, undefined, 'and nothing is saved');
 
     // Native VR recovered on the same page after an unacknowledged temporary Mode request: a fresh pick is taken, not refused as "changing".
     panel.setRuntimeSettings('launcher', { headset: { ...held(), mode: { requestId: id(10), document, mode: 'mr', generation: '33333333-3333-4333-8333-333333333333' } } });

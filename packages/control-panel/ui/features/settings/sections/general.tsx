@@ -1,7 +1,7 @@
 import { Fragment, useLayoutEffect, useRef, type ReactNode } from 'react';
-import { Alert, ColorField, Field, Section, SelectField, Switch, packFields } from '../../../design-system/components/index.ts';
+import { Alert, ColorField, Field, NumberSlider, Section, SelectField, Switch, packFields } from '../../../design-system/components/index.ts';
 import { registerSection, type SectionProps } from '../registry.ts';
-import type { GeneralModel, RunSwitchModel } from '../../../state/types.ts';
+import type { EnvironmentSlider, GeneralModel, RunSwitchModel } from '../../../state/types.ts';
 
 /** A labelled switch on the line under the dropdowns; a forced one shows checked and disabled with its reason. */
 export function RunSwitch({ f, sync = false }: { f: RunSwitchModel; sync?: boolean }) {
@@ -18,11 +18,26 @@ export function RunSwitch({ f, sync = false }: { f: RunSwitchModel; sync?: boole
   );
 }
 
-/** Environment under Output: the Color swatch, with the status while the headset confirms a live change. */
+/** A percentage slider of MR's look: the number is the form field, the slider mirrors it. */
+function PercentField({ id, label, f }: { id: string; label: string; f: EnvironmentSlider }) {
+  return (
+    <Field as="div" label={<span id={`${id}-label`}>{label}</span>}>
+      <NumberSlider className="cursor-scale-row" label={label} name={f.name} min={f.min} max={f.max} step={f.step} defaultValue={f.value} disabled={f.disabled} required fill={false} unit="%"
+        numberProps={{ id, 'aria-labelledby': `${id}-label`, 'aria-label': undefined }} sliderProps={{ 'aria-label': `${label} slider` }} />
+    </Field>
+  );
+}
+
+/** Environment under Output: VR's Color swatch, or MR's Brightness and Tint, with the status while the headset confirms a live change. */
 function Environment({ f }: { f: NonNullable<GeneralModel['environment']> }) {
   return (
     <Section title="Environment" className="runtime-environment" headingClass="label">
-      <ColorField label="Color" name={f.colour.name} value={f.colour.value} swatchLabel={f.colour.swatchLabel} disabled={f.colour.disabled} />
+      {f.colour ? <ColorField label="Color" name={f.colour.name} value={f.colour.value} swatchLabel={f.colour.swatchLabel} disabled={f.colour.disabled} /> : null}
+      {f.mr ? <>
+        <PercentField id="settings-environment-brightness" label="Brightness" f={f.mr.brightness} />
+        <ColorField label="Tint" name={f.mr.tint.name} value={f.mr.tint.value} swatchLabel={f.mr.tint.swatchLabel} disabled={f.mr.tint.disabled} />
+        <PercentField id="settings-environment-tint-strength" label="Strength" f={f.mr.strength} />
+      </> : null}
       <span role="status" className="runtime-environment-status">{f.status}</span>
       {f.warning ? <Alert role="status">{f.warning}</Alert> : null}
     </Section>

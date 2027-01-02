@@ -16,7 +16,8 @@ import { renderDetail, invalidDraft, setInvalidDraft, setWorkflowGeneralError, r
 import { rebasePublicationSettings } from './platform-package.js';
 import { POINTER_FIELDS, POINTER_DOT_SCALE, controllerStored, dotModePatch } from '../../../shared/models/headset-pointer.ts';
 import { withPointerSave } from '../run-params/run-edit.js';
-import { changeLiveEnvironment, liveEnvironmentView } from '../detail/live-environment.ts';
+import { changeLiveEnvironment, liveEnvironmentView, liveMrValues } from '../detail/live-environment.ts';
+import { MR_FIELDS, MR_PERCENT, savedMr, withMr } from '../../../shared/models/environment-mr.ts';
 import { platformFlow } from '../detail.js';
 
 function queueAppManifest(p, before, after, { redraw = true, rollbackOnError = true } = {}) {
@@ -70,8 +71,33 @@ function saveEnvironmentChoice(p, form, name) {
     if (platformFlow.surface(p) !== 'display' || live?.pending === color || (live && !live.pending && live.confirmed === color)) return;
     return changeLiveEnvironment(p, color);
   }
-  if (runProject(p).manifest?.headset?.environment?.color === color) return;
-  return withPointerSave(p.id, name, () => saveRunChoice(p.id, () => shownSettings(p.id).edit(p.id, ({ values }) => runGroupValues(values, 'general', { environment: { color } })), { name, pointer: true }));
+  const manifestEnvironment = runProject(p).manifest?.headset?.environment;
+  if (manifestEnvironment?.color === color) return;
+  return withPointerSave(p.id, name, () => saveRunChoice(p.id, () => shownSettings(p.id).edit(p.id, ({ values }) => runGroupValues(values, 'general', { environment: { ...savedEnvironment(manifestEnvironment, values), color } })), { name, pointer: true }));
+}
+
+/** The saved Environment as the edit sees it: the Run values' own choice, else the manifest's. Each edit keeps the parts it does not change. */
+const savedEnvironment = (manifestEnvironment, values) => values.general?.environment ?? manifestEnvironment ?? {};
+
+/** MR's Brightness, Tint and Tint Strength: a run takes the edit as its temporary look, confirmed by the headset; otherwise it is saved beside the Color, each value left out at its default. */
+function saveMrChoice(p, form, name) {
+  const key = MR_FIELDS[name], raw = String(form.get(name) ?? '').trim();
+  const typed = key === 'tint' ? raw.toLowerCase() : Number.parseFloat(raw);
+  if (key === 'tint' ? !typed : !Number.isFinite(typed)) return;
+  const value = key === 'tint' ? typed : Math.min(MR_PERCENT.max, Math.max(MR_PERCENT.min, Math.round(typed)));
+  const manifestEnvironment = runProject(p).manifest?.headset?.environment, saved = savedMr(manifestEnvironment);
+  if (projectRunning(p)) {
+    const live = liveEnvironmentView(p);
+    if (platformFlow.surface(p) !== 'display') return;
+    const next = liveMrValues(p, saved, { [key]: value }), shown = { ...saved, ...(live?.confirmedMr ?? {}) };
+    if (!live?.waiting && shown[key] === value) return;
+    return changeLiveEnvironment(p, { mr: next });
+  }
+  if (saved[key] === value) return;
+  return withPointerSave(p.id, name, () => saveRunChoice(p.id, () => shownSettings(p.id).edit(p.id, ({ values }) => {
+    const environment = savedEnvironment(manifestEnvironment, values);
+    return runGroupValues(values, 'general', { environment: withMr(environment, { ...savedMr(environment), [key]: value }) });
+  }), { name, pointer: true }));
 }
 
 export async function saveRenderEdit(p, patch) {
@@ -126,6 +152,7 @@ export async function saveSettings(p, form, changedName, field = null) {
     await saveRunChoice(p.id, () => shownSettings(p.id).edit(p.id, ({ values }) => runGroupValues(values, 'mouse', patch)), { name: changedName }); return;
   }
   if (changedName === 'environmentColor') return saveEnvironmentChoice(p, form, changedName);
+  if (MR_FIELDS[changedName]) return saveMrChoice(p, form, changedName);
   if (changedName === 'pointerController' || changedName === 'pointerMode' || changedName === 'pointerDotMode') return savePointerChoice(p, form, changedName);
   if (POINTER_FIELDS[changedName]) {
     // Like the cursor: a run takes the edited choice alone; otherwise it is saved with the app's pointer group.

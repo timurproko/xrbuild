@@ -214,7 +214,7 @@ export function wireComponentSettings(form) {
       if (run !== undefined && run !== appSettingRun(project)) { renderDetail(true); return; }
       if (run != null && slider.matches('[data-app-setting-range]')) return; // This range saves on input while running.
       // Scale normally snaps to its bounds, but an invalid edit must never overwrite a newer choice.
-      const scale = input.name === 'cursorScale' || input.name === 'pointerDotScale';
+      const scale = input.name === 'cursorScale' || input.name === 'pointerDotScale' || input.name === 'environmentBrightness' || input.name === 'environmentTintStrength';
       const scaleBase = cursorScaleDraftBase.get(input) ?? Number(input.defaultValue);
       cursorScaleDraftBase.delete(input);
       if (!input.validity.valid && (!scale || !input.value || scaleBase !== currentNumberValue(input))) {

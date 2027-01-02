@@ -2,6 +2,7 @@ import { MODE_PARTS } from './mode-matrix.mjs';
 import { buildNeedsFor } from './build-needs.mjs';
 import { familyOf, runsStep } from './splits.mjs';
 const specs = {
+  'environment-mr': [['compare', 'Room and MR look']],
   environment: [['compare', 'Color and HDR']],
   inputs: [['hands', 'Hands only'], ['controllers', 'Controllers only'], ['both', 'Both']],
   handlook: [['vr','Hands preset · VR'], ['mr','Hands preset · MR']],
@@ -27,7 +28,7 @@ const specs = {
   'voice-microphone': [['headset','Microphone, speech and Push to talk']],
   'pointer-input': [['models','Realistic models'], ['pointer','Live Pointer'], ['input','Live Input']],
 };
-const headset = new Set(['environment','inputs','handlook','mode','eyes','webxr-hands','render','headset','wake','headset-package','connection','pointer-input','voice-microphone']);
+const headset = new Set(['environment','environment-mr','inputs','handlook','mode','eyes','webxr-hands','render','headset','wake','headset-package','connection','pointer-input','voice-microphone']);
 /** The App launch steps a Headset run has: the readings and the three added steps are for Browser and Desktop. */
 export const HEADSET_LAUNCH_PARTS = ['open', 'reopen'];
 export const platformsFor = id => id === 'launch' ? ['desktop','browser','headset'] : [headset.has(familyOf(id)) ? 'headset' : 'desktop'];
@@ -81,7 +82,7 @@ export function prerequisitesFor(check, platform, part = 'all') {
   if (['turn', 'tune'].includes(family)) return [...builds, 'camera-recording'];
   if (builds.length) return builds;
   if (platform !== 'headset' || family === 'webxr-hands' && part === 'browser') return [];
-  const runtime = family === 'mode' || family === 'eyes' || family === 'webxr-hands';
+  const runtime = family === 'mode' || family === 'environment-mr' || family === 'eyes' || family === 'webxr-hands';
   return runtime ? ['adb', 'xr-build-dev'] : ['adb'];
 }
 /** Why a headset check cannot use the Quest it read: without Android platform-tools it names them, never an install. */

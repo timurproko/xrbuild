@@ -3,7 +3,7 @@ import { createApp, rendererOptions } from '../../src/index.ts';
 import { DEFAULT_POINTER_LOOK } from '../../src/pointer-look.ts';
 import { PixelLayer, PixelSession } from './pixel-session.ts';
 
-type Scenario = 'vr' | 'mr' | 'optout' | 'native-vr' | 'mr-fallback' | 'app-background' | 'textured-background' | 'stamped';
+type Scenario = 'vr' | 'mr' | 'optout' | 'native-vr' | 'mr-fallback' | 'app-background' | 'textured-background' | 'stamped' | 'mr-look';
 const uuid = (n: number) => `00000000-0000-4000-8000-${String(n).padStart(12, '0')}`;
 const CLEAR = '#162b40';
 
@@ -32,7 +32,7 @@ export default async function environmentPixels(scenario: Scenario) {
       return session;
     },
   }, configurable: true });
-  const mode = scenario === 'mr' || scenario === 'mr-fallback' ? 'mr' : 'vr';
+  const mode = scenario === 'mr' || scenario === 'mr-look' || scenario === 'mr-fallback' ? 'mr' : 'vr';
   Object.assign(globalThis, { __APP_HAND_POLICY__: 'webxr', __APP_XR_INPUTS__: { hands: false, controllers: false, live: true, mode, ...(scenario === 'stamped' ? { environment: { color: '#445566' } } : {}) } });
   let heldReports: Promise<void> | undefined;
   const answered: string[] = [];
@@ -76,6 +76,7 @@ export default async function environmentPixels(scenario: Scenario) {
   const frame = async () => { session.frame(); await tick(); };
   // A reply of the first session (the runtime's own count), as the panel's poll would deliver it.
   const ask = (n: number, color: string, remainingMs = 8000) => (app.runtime as any).xrEnvironment.reply({ environment: { requestId: uuid(n), color, remainingMs }, session: sessionCount * 2 - 1, polledAt: performance.now() });
+  const askLook = (n: number, mr: { brightness: number; tint: string; strength: number }) => (app.runtime as any).xrEnvironment.reply({ environment: { requestId: uuid(n), mr, remainingMs: 8000 }, session: sessionCount * 2 - 1, polledAt: performance.now() });
   const confirmed = (n: number) => answered.includes(`environment:${uuid(n)}:ok`);
   const until = async (n: number) => { for (let i = 0; i < 200 && !confirmed(n); i++) await frame(); return confirmed(n); };
   const out: Record<string, unknown> = { scenario };
@@ -96,6 +97,23 @@ export default async function environmentPixels(scenario: Scenario) {
     await frame();
     out.legacy = read();
     out.background = app.scene.background === appBackground;
+    if (scenario === 'mr-look') {
+      // Each value of the MR look, read from both eyes after the frame that confirmed it.
+      const looks: Record<string, { brightness: number; tint: string; strength: number }> = {
+        dim50: { brightness: 50, tint: '#ff9a4a', strength: 0 }, black: { brightness: 0, tint: '#ff9a4a', strength: 0 },
+        tint50: { brightness: 100, tint: '#ff9a4a', strength: 50 }, tint100: { brightness: 100, tint: '#ff9a4a', strength: 100 },
+        both: { brightness: 50, tint: '#ff9a4a', strength: 50 }, neutral: { brightness: 100, tint: '#ff9a4a', strength: 0 },
+      };
+      const seen: Record<string, number[][]> = {}, confirmedLooks: Record<string, boolean> = {};
+      let n = 100;
+      for (const [name, look] of Object.entries(looks)) { askLook(++n, look); confirmedLooks[name] = await until(n); seen[name] = read(); }
+      // A Color request says nothing in MR: it neither draws nor confirms.
+      ask(++n, '#112233'); for (let i = 0; i < 10; i++) await frame();
+      out.looks = seen; out.looksConfirmed = confirmedLooks; out.colorInMr = { eyes: read(), confirmed: confirmed(n) };
+      out.reports = reports.filter(stage => stage.startsWith('environment:'));
+      out.glError = gl.getError();
+      return out;
+    }
     ask(1, '#112233');
     out.colorConfirmed = await until(1);
     out.color = read();

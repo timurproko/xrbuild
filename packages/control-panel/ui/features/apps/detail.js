@@ -9,7 +9,9 @@ import { patchRenderIntent, renderIntent } from '../../shared/models/render-sett
 import { GOVERNOR_TUNING } from '../../shared/models/frame-governor-tuning.ts';
 import { onControllerMappingsLoaded } from '../hands/controller-mapping.js';
 import { runGroupValues } from '../../shared/models/run-settings-state.ts';
-import { liveColorDrag } from './detail/live-environment.ts';
+import { liveColorDrag, liveMrValues } from './detail/live-environment.ts';
+import { runProject } from './detail/surface.js';
+import { savedMr } from '../../shared/models/environment-mr.ts';
 import { logicalInputNames } from '../../shared/models/provider-choice.ts';
 import { handPresetReadiness, handPresetBadge } from '../../shared/models/hand-preset-status.ts';
 import { PLATFORM_SLOT_MAPPING } from '../../shared/models/platform-declarations.ts';
@@ -74,6 +76,9 @@ export let actionPills;
 
 export let platformFlow;
 
+/** The swatches of the Environment section: VR's Color and MR's Tint. */
+const ENVIRONMENT_SWATCHES = new Set(['environmentColor', 'environmentTint']);
+
 export function init() {
 
 document.addEventListener('click', (event) => {
@@ -82,7 +87,7 @@ document.addEventListener('click', (event) => {
   const input = swatch.closest('form')?.querySelector(`input[name="${CSS.escape(swatch.dataset.componentColor)}"]`);
   if (!input) return;
   // Only the Display surface of a running Headset app edits its Environment live; Build's copy never reaches the run.
-  if (input.name === 'environmentColor' && projectRunning(selected()) && projectSurface(selected()) !== 'display') return;
+  if (ENVIRONMENT_SWATCHES.has(input.name) && projectRunning(selected()) && projectSurface(selected()) !== 'display') return;
   const show = (color) => { swatch.style.backgroundColor = color; if (inReactRoot(swatch)) swatch.dataset.dsTooltipTitle = color; else swatch.title = color; };
   // While the app runs, dragging recolours it live (play-mode style: temporary run settings, never saved, so Stop
   // restores the saved colour). Updates are throttled to one in flight; the last colour always lands.
@@ -108,11 +113,12 @@ document.addEventListener('click', (event) => {
   // A live Environment pick belongs to the project, run and page it opened in: after a restart, Stop or a new page it is dropped, never saved.
   let edited = false;
   const runAtOpen = projectRunning(selected());
-  const drag = input.name === 'environmentColor' && runAtOpen ? liveColorDrag(selected()) : null;
+  // The tint swatch drags the look's own colour, over what the headset confirmed and the Strength and Brightness as they stand.
+  const tint = input.name === 'environmentTint', drag = ENVIRONMENT_SWATCHES.has(input.name) && runAtOpen ? liveColorDrag(selected(), tint ? color => ({ mr: liveMrValues(selected(), savedMr(runProject(selected()).manifest?.headset?.environment), { tint: color }) }) : undefined) : null;
   openColorPopover(swatch, {
     value: input.value || '#000000', onInput: (color) => { edited = true; if (!drag) show(color); live(color); drag?.send(color); },
     onClose: (color) => {
-      if (input.name === 'environmentColor' && (runAtOpen ? !drag?.stillHere() : projectRunning(selected()))) { show(input.value); return; }
+      if (ENVIRONMENT_SWATCHES.has(input.name) && (runAtOpen ? !drag?.stillHere() : projectRunning(selected()))) { show(input.value); return; }
       // A live pick goes through its own channel and never through the saved form; closing without an edit sends nothing, not the unset swatch's black.
       if (drag) { if (edited) drag.send(color); return; }
       if (color === input.value || (input.value === '' && !edited)) return; input.value = color; if (!drag) show(color); input.dispatchEvent(new Event('change', { bubbles: true })); },

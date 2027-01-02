@@ -79,7 +79,7 @@ import { ComponentPointer } from './component-pointer.ts';
 export type { ComponentPointerEvent, ComponentPointerHandlers, ComponentPointerType, ComponentPointerOptions } from './component-pointer.ts';
 import { immersivePreview } from './immersive-preview.ts';
 import { XrOpaqueBackground } from './xr-opaque-background.ts';
-import { XrEnvironment } from './xr-environment.ts';
+import { XrEnvironment, mrClear } from './xr-environment.ts';
 import { XrLiveOutput } from './xr-live-output.ts';
 import { XrFrameTimes } from './xr-frame-times.ts';
 import { WebXrHandStream } from './webxr-hand-stream.ts';
@@ -361,6 +361,8 @@ export class Runtime {
   private environmentOwned = false;
   /** the Color the last XR frame drew for the Environment, for the headset photo */
   private drawnEnvironment: string | undefined;
+  /** the last XR frame was MR over the room, where the MR look is drawn */
+  private mrOwned = false;
   private drawnPanorama: THREE.Texture | undefined;
   private _controllerSchema: BakedControllerSchema | null = null;
 
@@ -1424,7 +1426,7 @@ export class Runtime {
       const environmentLoad = this.xrEnvironment.takeLoadDuration();
       if (environmentLoad !== undefined) this.immersiveRun?.report(`environment-load:${environmentLoad}`);
       this.xrOutput.afterFrame(stage => this.immersiveRun?.report(stage));
-      this.xrEnvironment.afterFrame(stage => this.immersiveRun?.report(stage as `environment:${string}`), this.environmentOwned);
+      this.xrEnvironment.afterFrame(stage => this.immersiveRun?.report(stage as `environment:${string}`), this.environmentOwned, this.mrOwned);
     }
     const drawEnd = performance.now();
     this.renderMs = drawEnd - t0;
@@ -1767,6 +1769,10 @@ export class Runtime {
     const opaqueRun = this.xrOutput.switchable && this.xrMode === 'immersive-ar' && this.xrOutput.appearance === 'vr';
     const passthrough = this.xrMode === 'immersive-ar' && this.xrOptions.passthroughBackground !== false && !opaqueRun;
     const background = scene.background, clearAlpha = this.renderer.getClearAlpha();
+    // MR over the room: the one colour the look clears to (coverage from Brightness and Strength), or transparent while the look is neutral.
+    this.mrOwned = passthrough;
+    this.xrEnvironment.beforeFrame(this.environmentOwned = !background && this.environmentOutputIsVr(opaqueRun), passthrough);
+    const look = passthrough ? this.xrEnvironment.shownMr : undefined, clear = look && mrClear(look);
     if (passthrough) {
       scene.background = null;
       this.renderer.setClearAlpha(0);
@@ -1784,8 +1790,6 @@ export class Runtime {
     }
     try {
       // The Environment is drawn only where VR is chosen and the app has set no background of its own; a color-less choice is the app's own clear color.
-      this.environmentOwned = !background && this.environmentOutputIsVr(opaqueRun);
-      this.xrEnvironment.beforeFrame(this.environmentOwned);
       const environment = this.environmentOwned ? this.xrEnvironment.shown : undefined;
       this.drawnEnvironment = environment;
       const panorama = this.environmentOwned ? this.xrEnvironment.shownPanorama : undefined;
@@ -1797,6 +1801,12 @@ export class Runtime {
         else this.xrOpaqueBackground.draw(this.renderer, this.xrCamera, color);
         this.renderer.autoClear = false;
         if (background instanceof THREE.Color) scene.background = null;
+      }
+      // Three clears an alpha-blend session to transparent whatever the clear colour is, so the MR look clears its one colour itself, ahead of the app's pass.
+      if (clear && !opaqueRun) {
+        this.renderer.state.buffers.color.setClear(clear.color[0], clear.color[1], clear.color[2], clear.alpha, true);
+        this.renderer.clear(true, true, true);
+        this.renderer.autoClear = false;
       }
       this.renderer.clippingPlanes = crop;
       for (const object of deferred) object.visible = false;

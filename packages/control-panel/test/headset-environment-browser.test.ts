@@ -57,9 +57,11 @@ test('Display shows the Environment Color under VR Output, saves each edit and k
     await until(`!!${field('headsetMode')} && window.__headsetViewRead`);
     await settle();
 
-    // MR is the default Output: there is no Environment to offer.
+    // MR is the default Output: Environment offers Brightness and Tint at their defaults, and no Color.
     assert.equal(await evaluate(`${field('headsetMode')}.value`), 'mr');
-    assert.equal(await evaluate(`!!${field('environmentColor')}`), false, 'MR hides Environment');
+    assert.equal(await evaluate(`!!${field('environmentColor')}`), false, 'MR has no Color');
+    assert.deepEqual(await evaluate(`['environmentBrightness', 'environmentTint', 'environmentTintStrength'].map(name => document.querySelector('#component-settings [name="' + name + '"]')?.value)`), ['100', '#ff9a4a', '0'], 'MR offers Brightness and Tint at their defaults');
+    assert.equal(await evaluate(`!!document.querySelector('#component-settings [data-component-color="environmentTint"]')`), true, 'Tint has a swatch');
 
     await choose('headsetMode', 'VR');
     await until(`!!${field('environmentColor')}`);
@@ -107,12 +109,23 @@ test('Display shows the Environment Color under VR Output, saves each edit and k
     assert.equal((await edit({ action: 'apply', presetId })).status, 200);
     assert.deepEqual((await admitted()).environment, { color: '#336699' }, 'Apply admits the saved preset\'s Environment');
     await choose('headsetMode', 'MR');
-    await until(`!${field('environmentColor')}`);
+    await until(`!${field('environmentColor')} && !!${field('environmentBrightness')}`);
     await capture('display-mr');
     await resize(390);
     await capture('display-mr');
     await resize(1440);
     assert.deepEqual(await saved(), { color: '#336699' }, 'MR keeps the saved Environment');
+    // Each MR value is saved beside the Color, Headset only, and left out again at its default.
+    const type = async (name: string, value: string) => { await evaluate(`(() => { const input = ${field(name)}; input.value = ${JSON.stringify(value)}; input.dispatchEvent(new Event('change', { bubbles: true })); })()`); };
+    await type('environmentBrightness', '60');
+    await untilSaved({ color: '#336699', brightness: 60 });
+    await type('environmentTintStrength', '40');
+    await untilSaved({ color: '#336699', brightness: 60, tintStrength: 40 });
+    assert.deepEqual((await admitted()).environment, { color: '#336699', mr: { brightness: 60, tint: '#ff9a4a', strength: 40 } }, 'a Run is admitted with the MR look beside the Color');
+    await type('environmentBrightness', '100');
+    await type('environmentTintStrength', '0');
+    await untilSaved({ color: '#336699' });
+    assert.deepEqual((await admitted()).environment, { color: '#336699' }, 'values at their defaults are not admitted');
     await choose('headsetMode', 'VR');
     await until(`!!${field('environmentColor')}`);
     assert.equal(await evaluate(`${field('environmentColor')}.value`), '#336699', 'VR brings the Color back');

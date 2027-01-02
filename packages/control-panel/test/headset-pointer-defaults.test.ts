@@ -4,6 +4,8 @@ import { DEFAULT_POINTER_LOOK } from '@app/runtime';
 import { controllerDotOn as runtimeControllerDot, controllerRayOn, handDotOn as runtimeHandDot, resolvePointerLook } from '@app/runtime/core';
 import { controllerChoice, controllerDotOn, controllerStored, dotModePatch, handDotOn, POINTER_DEFAULTS, POINTER_DOT_SCALE, POINTER_DOT_STYLES, POINTER_FIELDS, pointerLook } from '../ui/shared/models/headset-pointer.ts';
 import { POINTER_DOT_STYLES as RUNTIME_STYLES } from '@app/runtime';
+import { MR_LOOK_DEFAULT, resolveEnvironment } from '@app/runtime/core';
+import { MR_DEFAULTS, MR_PERCENT, savedMr, withMr } from '../ui/shared/models/environment-mr.ts';
 
 // Intent: the Pointer tab starts at today's look. The page cannot import the runtime's TypeScript, so one test keeps its copy equal.
 test('the Pointer tab defaults, styles and form fields are the runtime\'s', () => {
@@ -12,6 +14,18 @@ test('the Pointer tab defaults, styles and form fields are the runtime\'s', () =
   assert.deepEqual([...Object.values(POINTER_FIELDS), 'rayDot'].sort(), Object.keys(DEFAULT_POINTER_LOOK).sort(), 'Dot\'s Mode sets rayDot');
   assert.equal(POINTER_DOT_SCALE.default, DEFAULT_POINTER_LOOK.dotScale);
   assert.deepEqual(pointerLook({ dotScale: 3 }, undefined, { dotColor: undefined }), { ...DEFAULT_POINTER_LOOK, dotScale: 3 }, 'later layers win, undefined keeps the layer below');
+});
+
+// Intent: the Environment's MR look starts at the room as it is, and what the panel saves is what the page reads back.
+test('the Environment MR defaults and saved values are the runtime\'s', () => {
+  assert.deepEqual(MR_DEFAULTS, MR_LOOK_DEFAULT);
+  assert.deepEqual(savedMr(undefined), MR_DEFAULTS);
+  assert.deepEqual(withMr({ color: '#112233' }, { ...MR_DEFAULTS }), { color: '#112233' }, 'defaults are left out');
+  const stored = withMr({ color: '#112233' }, { brightness: 60, tint: '#3366FF', strength: 40 });
+  assert.deepEqual(stored, { color: '#112233', brightness: 60, tint: '#3366ff', tintStrength: 40 });
+  assert.deepEqual(resolveEnvironment(stored), { color: '#112233', mr: { brightness: 60, tint: '#3366ff', strength: 40 } });
+  assert.deepEqual(withMr(stored, { ...MR_DEFAULTS }), { color: '#112233' }, 'putting each back removes it');
+  assert.deepEqual([MR_PERCENT.min, MR_PERCENT.max], [0, 100]);
 });
 
 // Intent: the Controller switch, Ray pointer's Mode and Dot's Mode show a saved app as the headset draws it, and saved apps keep

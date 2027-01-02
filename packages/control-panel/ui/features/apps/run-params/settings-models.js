@@ -22,6 +22,7 @@ import { dotStylePicture } from '../../../design-system/components/dot-style-pic
 import { sharedRun } from './presets.js';
 import { liveModeView } from '../detail/live-mode.ts';
 import { liveEnvironmentView } from '../detail/live-environment.ts';
+import { MR_PERCENT, savedMr } from '../../../shared/models/environment-mr.ts';
 
 /**
  * Whether the Build tab packages this app for a WebXR platform: a platform whose packager declares the WebXR target
@@ -261,15 +262,27 @@ export function debugModel(rp) {
 }
 
 /**
- * The Environment group under Output: the Color swatch. It shows only while Output is VR; MR keeps the choice without drawing it.
- * While the app runs, the last color the headset confirmed shows, and the swatch waiting for the headset is disabled and says Refreshing.
+ * The Environment group under Output: VR has the Color swatch, MR has Brightness and Tint (a swatch and its Strength), each keeping the other Output's choice.
+ * While the app runs, the last value the headset confirmed shows, and a control waiting for the headset is disabled and says Refreshing.
  */
 export function environmentModel(p, rp, output) {
-  if (output !== 'vr' || rp.manifest?.kind !== 'app') return null;
+  if ((output !== 'vr' && output !== 'mr') || rp.manifest?.kind !== 'app') return null;
   const live = projectSurface(rp) === 'display' ? liveEnvironmentView(rp) : null;
-  // Saved MR on a native VR session (the fallback, or recovery) is MR intent: the Environment is hidden, as for MR, though Output reads VR.
-  if (live?.mrFallback || (live?.native && rp.manifest?.headset?.mode === 'mr')) return null;
-  const waiting = !!live && (!!live.pending || !live.ready);
+  // Saved MR on a native VR session (the fallback, or recovery) is MR intent: a VR Environment is hidden, as for MR, though Output reads VR; that session has no room to draw over either.
+  if (live?.mrFallback || (live?.native && (output === 'mr' || rp.manifest?.headset?.mode === 'mr'))) return null;
+  const waiting = !!live && (live.waiting || !live.ready);
+  if (output === 'mr') {
+    const saved = savedMr(rp.manifest?.headset?.environment), shown = { ...saved, ...(live?.confirmedMr ?? {}), ...(live?.pendingMr ?? {}) };
+    const off = name => waiting || (!!live && !live.eligible) || pointerFieldSaving(p.id, name);
+    return {
+      mr: {
+        brightness: { name: 'environmentBrightness', value: shown.brightness, ...MR_PERCENT, disabled: off('environmentBrightness') },
+        tint: { name: 'environmentTint', swatchLabel: 'Choose tint color', value: shown.tint, disabled: off('environmentTint') },
+        strength: { name: 'environmentTintStrength', value: shown.strength, ...MR_PERCENT, disabled: off('environmentTintStrength') },
+      },
+      status: waiting ? 'Refreshing' : '', warning: live?.warning ?? null,
+    };
+  }
   return {
     colour: { name: 'environmentColor', swatchLabel: 'Choose environment color', value: live?.confirmed ?? rp.manifest?.headset?.environment?.color ?? '', disabled: waiting || (!!live && !live.eligible) || pointerFieldSaving(p.id, 'environmentColor') },
     status: waiting ? 'Refreshing' : '', warning: live?.warning ?? null,

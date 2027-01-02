@@ -1,7 +1,7 @@
 import { componentSettingsEndpoint } from './component-settings-client.ts';
 import { isPointerColor, isPointerDotStyle, resolvePointerLook, type PointerLook } from './pointer-look.ts';
 import { isCursorScale } from './cursor-style.ts';
-import { isEnvironmentColor, type EnvironmentReply } from './xr-environment.ts';
+import { isEnvironmentColor, isMrLook, type EnvironmentReply, type MrLook } from './xr-environment.ts';
 
 export interface HeadsetPointerChoice { controllerModels: 'off' | 'simple' | 'realistic'; handRay: boolean; pointer: PointerLook;
   /** a realistic model's beam; absent reads as on (`controllerRayOn`) */
@@ -9,7 +9,7 @@ export interface HeadsetPointerChoice { controllerModels: 'off' | 'simple' | 're
   /** Input, live in a Run from the panel; absent keeps what the page started with */
   hands?: boolean; controllers?: boolean; mode?: { requestId: string; mode: 'mr' | 'vr' }; modeProbe?: { requestId: string };
   /** The Environment part of the reply, read on every poll (see `XrEnvironment.reply`): a temporary color of this Run, the one the host confirmed, and the host's count of this page's immersive sessions */
-  environment?: { requestId: string; color: string; remainingMs: number }; environmentConfirmed?: { requestId: string; color: string }; environmentSession?: number; environmentPage?: string;
+  environment?: { requestId: string; color?: string; mr?: MrLook; remainingMs: number }; environmentConfirmed?: { requestId: string; color?: string; mr?: MrLook }; environmentSession?: number; environmentPage?: string;
   /** A still of both eyes the panel waits for (Recordings, Headset photo) */ capture?: { requestId: string } }
 
 /** Where a run started from the panel reads these while it runs: the same managed launch scope as its cursor. */
@@ -19,6 +19,11 @@ export function headsetPointerEndpoint(href: string): URL | null {
   return endpoint;
 }
 
+/** A live Environment request names a Color, an MR look or both, and nothing else. */
+function validLook(v: Record<string, unknown>): boolean {
+  return (v.color !== undefined || v.mr !== undefined) && (v.color === undefined || isEnvironmentColor(v.color)) && (v.mr === undefined || isMrLook(v.mr));
+}
+
 function validChoice(value: unknown): value is HeadsetPointerChoice {
   if (!value || typeof value !== 'object' || Array.isArray(value)) return false;
   const c = value as Record<string, unknown>, p = c.pointer as Record<string, unknown> | undefined;
@@ -26,9 +31,9 @@ function validChoice(value: unknown): value is HeadsetPointerChoice {
   const mode = c.mode as Record<string, unknown> | undefined, probe = c.modeProbe as Record<string, unknown> | undefined, capture = c.capture as Record<string, unknown> | undefined;
   const validId = (id: unknown) => typeof id === 'string' && /^[a-f0-9]{8}-[a-f0-9]{4}-[a-f0-9]{4}-[a-f0-9]{4}-[a-f0-9]{12}$/.test(id);
   const environment = c.environment as Record<string, unknown> | undefined;
-  const validEnvironment = environment === undefined || !!environment && typeof environment === 'object' && validId(environment.requestId) && isEnvironmentColor(environment.color) && typeof environment.remainingMs === 'number' && Number.isFinite(environment.remainingMs) && (c.environmentSession === undefined || Number.isSafeInteger(c.environmentSession)) && (c.environmentPage === undefined || typeof c.environmentPage === 'string');
+  const validEnvironment = environment === undefined || !!environment && typeof environment === 'object' && validId(environment.requestId) && validLook(environment) && typeof environment.remainingMs === 'number' && Number.isFinite(environment.remainingMs) && (c.environmentSession === undefined || Number.isSafeInteger(c.environmentSession)) && (c.environmentPage === undefined || typeof c.environmentPage === 'string');
   const confirmed = c.environmentConfirmed as Record<string, unknown> | undefined;
-  const validConfirmed = confirmed === undefined || !!confirmed && typeof confirmed === 'object' && validId(confirmed.requestId) && isEnvironmentColor(confirmed.color);
+  const validConfirmed = confirmed === undefined || !!confirmed && typeof confirmed === 'object' && validId(confirmed.requestId) && validLook(confirmed);
   return validEnvironment && validConfirmed && (capture === undefined || !!capture && typeof capture === 'object' && validId(capture.requestId)) && (probe === undefined || !!probe && typeof probe === 'object' && validId(probe.requestId)) && (mode === undefined || !!mode && typeof mode === 'object' && (mode.mode === 'mr' || mode.mode === 'vr') && validId(mode.requestId)) && ['off', 'simple', 'realistic'].includes(c.controllerModels as string) && typeof c.handRay === 'boolean' && optional(c.hands, c.controllers, c.controllerRay) && !!p && typeof p === 'object'
     && isPointerColor(p.rayColor) && typeof p.rayDot === 'boolean' && isPointerDotStyle(p.dotStyle) && isCursorScale(p.dotScale) && isPointerColor(p.dotColor) && optional(p.handDot, p.controllerDot);
 }

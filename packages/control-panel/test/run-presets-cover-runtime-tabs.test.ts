@@ -53,6 +53,10 @@ const CONTROLS: Record<string, Samples> = {
   ...Object.fromEntries(GOVERNOR_TUNING.map(setting => [setting.key, { desktop: { general: { [setting.key]: setting.min } } }])),
   // Headset's Environment, once the Display tab draws it.
   environmentColor: { headset: { general: { environment: { color: '#336699' } } } },
+  // MR's look is saved beside the Color, each value left out at its default.
+  environmentBrightness: { headset: { general: { environment: { brightness: 60 } } } },
+  environmentTint: { headset: { general: { environment: { tint: '#3366ff' } } } },
+  environmentTintStrength: { headset: { general: { environment: { tintStrength: 40 } } } },
 };
 /** The Controller tab draws no form fields: its bindings are one Headset Run value. */
 const UNNAMED: Record<string, Samples> = { 'Controller bindings': { headset: { controllers: { left: { trigger: 'press' }, right: { trigger: 'press', 'button-a': 'fire' } } } } };

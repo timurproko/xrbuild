@@ -10,9 +10,34 @@ export const ENVIRONMENT_PRESETS = Object.freeze([
 ] as const);
 export type EnvironmentPresetId = typeof ENVIRONMENT_PRESETS[number]['id'];
 export const ENVIRONMENT_FOLDER = 'xr-environments';
-export type EnvironmentChoice = { color: string };
-export type HdrEnvironmentChoice = { view: 'hdr'; preset: EnvironmentPresetId; color?: string };
+/** What MR shows over the room: Brightness dims it (100 is the room as it is), Tint fades it toward a colour by Strength. */
+export type MrLook = { brightness: number; tint: string; strength: number };
+export const MR_LOOK_DEFAULT: Readonly<MrLook> = Object.freeze({ brightness: 100, tint: '#ff9a4a', strength: 0 });
+export type EnvironmentChoice = { color?: string; mr?: MrLook };
+export type HdrEnvironmentChoice = { view: 'hdr'; preset: EnvironmentPresetId; color?: string; mr?: MrLook };
 export const isEnvironmentColor = isPointerColor;
+const percent = (v: unknown): v is number => typeof v === 'number' && Number.isFinite(v) && v >= 0 && v <= 100;
+export function isMrLook(v: unknown): v is MrLook {
+  const o = v as Record<string, unknown> | null;
+  return !!o && typeof o === 'object' && !Array.isArray(o) && Object.keys(o).every(k => k === 'brightness' || k === 'tint' || k === 'strength') && percent(o.brightness) && percent(o.strength) && isEnvironmentColor(o.tint);
+}
+/** The room as it is: nothing is drawn over it. */
+export const mrLookIsNeutral = (look: MrLook): boolean => look.brightness >= 100 && look.strength <= 0;
+
+const hexRgb = (hex: string): [number, number, number] => {
+  const h = hex.length === 4 ? `${hex[1]}${hex[1]}${hex[2]}${hex[2]}${hex[3]}${hex[3]}` : hex.slice(1, 7);
+  return [parseInt(h.slice(0, 2), 16) / 255, parseInt(h.slice(2, 4), 16) / 255, parseInt(h.slice(4, 6), 16) / 255];
+};
+/**
+ * The one colour MR clears to. The headset shows room x (1 - alpha) + colour, so dimming to Brightness b and then fading toward the Tint T by
+ * Strength s leaves room x b(1 - s) + s.T: coverage 1 - b(1 - s), premultiplied colour s.T. `color` is straight sRGB (colour / coverage), as `setClearColor` takes it.
+ */
+export function mrClear(look: MrLook): { color: [number, number, number]; alpha: number } | undefined {
+  const b = look.brightness / 100, s = look.strength / 100, alpha = 1 - b * (1 - s);
+  if (alpha <= 0) return undefined;
+  const tint = hexRgb(look.tint);
+  return { color: [s * tint[0] / alpha, s * tint[1] / alpha, s * tint[2] / alpha], alpha };
+}
 
 async function loadPanorama(url: string): Promise<Texture> {
   const [THREE, { RGBELoader }] = await Promise.all([import('three'), import('three/examples/jsm/loaders/RGBELoader.js')]);
@@ -25,14 +50,21 @@ async function loadPanorama(url: string): Promise<Texture> {
   return texture;
 }
 
-/** A stored or stamped choice, or undefined when it has no usable color, which keeps the app's own look. A View type or preset an older build saved is ignored. */
+/**
+ * A stored or stamped choice, or undefined when it has no usable color and no MR look, which keeps the app's own look. A View type or preset an older build saved is ignored.
+ * The MR look is stored as `brightness`, `tint` and `tintStrength`, each left out at its default, and stamped as `mr`; it is kept only while it changes the room.
+ */
 export function resolveEnvironment(value: unknown): EnvironmentChoice | undefined {
-  const color = value && typeof value === 'object' && !Array.isArray(value) ? (value as Record<string, unknown>).color : undefined;
-  return isEnvironmentColor(color) ? { color: color.toLowerCase() } : undefined;
+  const o = value && typeof value === 'object' && !Array.isArray(value) ? value as Record<string, unknown> : {};
+  const color = isEnvironmentColor(o.color) ? o.color.toLowerCase() : undefined;
+  const stamped = isMrLook(o.mr) ? o.mr : undefined;
+  const look: MrLook = stamped ? { ...stamped, tint: stamped.tint.toLowerCase() } : { brightness: percent(o.brightness) ? o.brightness : MR_LOOK_DEFAULT.brightness, tint: isEnvironmentColor(o.tint) ? o.tint.toLowerCase() : MR_LOOK_DEFAULT.tint, strength: percent(o.tintStrength) ? o.tintStrength : MR_LOOK_DEFAULT.strength };
+  const mr = mrLookIsNeutral(look) ? undefined : look;
+  return color || mr ? { ...(color ? { color } : {}), ...(mr ? { mr } : {}) } : undefined;
 }
 
 /** A poll reply as the page read it: what the host serves now, what it has confirmed, and the immersive session it serves. */
-export type EnvironmentReply = { environment?: { requestId: string; color: string; remainingMs: number }; confirmed?: { requestId: string; color: string }; session: number; polledAt: number };
+export type EnvironmentReply = { environment?: { requestId: string; color?: string; mr?: MrLook; remainingMs: number }; confirmed?: { requestId: string; color?: string; mr?: MrLook }; session: number; polledAt: number };
 
 /**
  * The Color this page shows. A live request replaces it only on a frame that can show it (`beforeFrame`), and `afterFrame`
@@ -48,11 +80,13 @@ export type EnvironmentReply = { environment?: { requestId: string; color: strin
  */
 export class XrEnvironment {
   private color: string | undefined;
-  /** the color the host last confirmed (first the saved one): what shows again when a pick is not confirmed */
+  private mr: MrLook | undefined;
+  /** the color and MR look the host last confirmed (first the saved ones): what shows again when a pick is not confirmed */
   private known: string | undefined;
-  private wanted: { requestId: string; color: string; until: number } | undefined;
+  private knownMr: MrLook | undefined;
+  private wanted: { requestId: string; color?: string; mr?: MrLook; until: number } | undefined;
   /** drawn, in order, and not answered yet */
-  private awaiting: Array<{ requestId: string; color: string; until: number; session: number }> = [];
+  private awaiting: Array<{ requestId: string; color?: string; mr?: MrLook; until: number; session: number }> = [];
   private settledAt = -Infinity;
   private readonly retired = new Set<string>();
   private started = 0;
@@ -69,6 +103,7 @@ export class XrEnvironment {
   enter(choice: EnvironmentChoice | HdrEnvironmentChoice | undefined): void {
     this.dispose();
     this.color = this.known = choice?.color;
+    this.mr = this.knownMr = choice?.mr;
     if (choice && 'view' in choice && choice.view === 'hdr') {
       const generation = ++this.panoramaGeneration;
       const file = ENVIRONMENT_PRESETS.find(preset => preset.id === choice.preset)!.file;
@@ -82,6 +117,7 @@ export class XrEnvironment {
     }
   }
   get shown(): string | undefined { return this.color; }
+  get shownMr(): MrLook | undefined { return this.mr; }
   get shownPanorama(): Texture | undefined { return this.panoramaHidden ? undefined : this.panorama; }
   takeLoadDuration(): number | undefined {
     if (!this.shownPanorama) return undefined;
@@ -112,15 +148,21 @@ export class XrEnvironment {
     if (at < 0) return;
     this.settledAt = performance.now();
     const [entry] = this.awaiting.splice(0, at + 1).slice(-1);
-    if (accepted) { this.dispose(); this.known = entry!.color; }
+    if (accepted) { this.dispose(); this.accept(entry!); }
     this.show();
   }
 
   /** Only the newest draw, if it is of this session and inside its own deadline, is painted; older draws stay only to be settled, and anything else is the last confirmed color. */
+  private accept(request: { color?: string; mr?: MrLook }): void {
+    if (request.color !== undefined) this.known = request.color;
+    if (request.mr !== undefined) this.knownMr = request.mr;
+  }
+
   private show(): void {
     const newest = this.awaiting.at(-1);
     const live = this.inSession && newest && newest.session === this.started && performance.now() <= newest.until;
-    this.color = live ? newest.color : this.known;
+    this.color = live ? newest.color ?? this.known : this.known;
+    this.mr = live ? newest.mr ?? this.knownMr : this.knownMr;
     this.panoramaHidden = !!live;
   }
 
@@ -129,7 +171,7 @@ export class XrEnvironment {
     if (!this.inSession || reply.session !== 2 * this.started - 1) return;
     if (reply.confirmed && reply.polledAt >= this.settledAt) {
       this.dispose();
-      this.known = reply.confirmed.color;
+      this.accept(reply.confirmed);
       const at = this.awaiting.findIndex(entry => entry.requestId === reply.confirmed!.requestId);
       if (at >= 0) this.awaiting.splice(0, at + 1);
     }
@@ -138,7 +180,7 @@ export class XrEnvironment {
     if (!asked) { this.wanted = undefined; return; }
     if (this.retired.has(asked.requestId) || this.awaiting.some(entry => entry.requestId === asked.requestId)) return;
     // Counted from the start of the read, so the time the reply took only shortens what is left.
-    if (this.wanted?.requestId !== asked.requestId) this.wanted = { requestId: asked.requestId, color: asked.color, until: reply.polledAt + asked.remainingMs };
+    if (this.wanted?.requestId !== asked.requestId) this.wanted = { requestId: asked.requestId, ...(asked.color !== undefined ? { color: asked.color } : {}), ...(asked.mr ? { mr: asked.mr } : {}), until: reply.polledAt + asked.remainingMs };
   }
 
   private drop(): void {
@@ -146,12 +188,14 @@ export class XrEnvironment {
     this.wanted = undefined;
   }
 
-  beforeFrame(owned: boolean): void {
+  /** `mrOwned`: this frame is MR over the room, which the MR look is drawn on. */
+  beforeFrame(owned: boolean, mrOwned = false): void {
     this.show();
     if (this.wanted && performance.now() > this.wanted.until) this.drop();
+    if (mrOwned && this.wanted?.mr) this.mr = this.wanted.mr;
     if (owned && this.wanted) {
       this.panoramaHidden = true;
-      this.color = this.wanted.color;
+      this.color = this.wanted.color ?? this.known;
     } else if (owned && this.readyPanorama) {
       this.panorama?.dispose();
       this.panorama = this.readyPanorama;
@@ -159,10 +203,10 @@ export class XrEnvironment {
     }
   }
 
-  afterFrame(report: (stage: string) => void, owned: boolean): void {
-    if (!owned || !this.wanted) return;
+  afterFrame(report: (stage: string) => void, owned: boolean, mrOwned = false): void {
+    if (!this.wanted || !(owned && this.wanted.color !== undefined || mrOwned && this.wanted.mr)) return;
     if (this.awaiting.length >= 32) this.awaiting.shift();
-    this.awaiting.push({ requestId: this.wanted.requestId, color: this.wanted.color, until: this.wanted.until, session: this.started });
+    this.awaiting.push({ requestId: this.wanted.requestId, ...(this.wanted.color !== undefined ? { color: this.wanted.color } : {}), ...(this.wanted.mr ? { mr: this.wanted.mr } : {}), until: this.wanted.until, session: this.started });
     this.retired.add(this.wanted.requestId);
     report(`environment:${this.wanted.requestId}:ok`);
     this.wanted = undefined;

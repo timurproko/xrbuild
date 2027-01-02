@@ -12,7 +12,7 @@ import { withEmbeddedProjectLock } from '../../embedded-project-state.ts';
 import { assertEditableProject, assertWritablePath } from '../../project-access.ts';
 import { resolveAppControllerMapping, type ResolvedControllerMapping } from '../../controller-mappings-state.ts';
 import { stampedControllerMapping, type StampedControllerMapping } from '../../controller-mapping-document.ts';
-import { isEnvironmentColor, type PointerLook } from '@app/runtime/core';
+import { isEnvironmentColor, isMrLook, type PointerLook } from '@app/runtime/core';
 import { HttpError } from '../../http.ts';
 import type { HeadsetEnvironmentRequest, RuntimeSettings } from './contracts.ts';
 import { RuntimeSettingsStore } from './runtime.ts';
@@ -215,8 +215,8 @@ export class SettingsService {
       if (headset.pointer !== undefined) { const errors = pointerErrors(headset.pointer); if (errors.length) throw new HttpError(400, errors[0][1], errors.map(([field, message]) => ({ field: `pointer.${field}`, message }))); }
       if (headset.environment !== undefined) {
         const uuid = /^[a-f0-9]{8}-[a-f0-9]{4}-[a-f0-9]{4}-[a-f0-9]{4}-[a-f0-9]{12}$/, e = headset.environment as Record<string, unknown> | null;
-        const valid = !!e && typeof e === 'object' && !Array.isArray(e) && Object.keys(e).every(key => ['requestId', 'document', 'sent', 'output', 'color'].includes(key)) && typeof e.sent === 'number' && Number.isFinite(e.sent) && typeof e.output === 'string'
-          && typeof e.requestId === 'string' && uuid.test(e.requestId) && typeof e.document === 'string' && uuid.test(e.document) && isEnvironmentColor(e.color);
+        const valid = !!e && typeof e === 'object' && !Array.isArray(e) && Object.keys(e).every(key => ['requestId', 'document', 'sent', 'output', 'color', 'mr'].includes(key)) && typeof e.sent === 'number' && Number.isFinite(e.sent) && typeof e.output === 'string'
+          && typeof e.requestId === 'string' && uuid.test(e.requestId) && typeof e.document === 'string' && uuid.test(e.document) && (e.color !== undefined || e.mr !== undefined) && (e.color === undefined || isEnvironmentColor(e.color)) && (e.mr === undefined || isMrLook(e.mr));
         if (!valid) throw new HttpError(400, 'Invalid Environment request');
         if (state.phase !== 'running' || state.frameDocument !== e!.document) throw new HttpError(409, 'The headset document or run changed; Environment was not applied');
         if (e!.output !== this.environmentOutput(project.id)) throw new HttpError(409, 'The Output or session changed; Environment was not applied');
@@ -249,7 +249,8 @@ export class SettingsService {
         const intent = state.nativeOutput ? saved : (headset.mode as { mode?: string } | undefined)?.mode ?? (held.mode?.document === state.frameDocument ? held.mode?.mode : held.confirmedMode?.document === state.frameDocument ? held.confirmedMode?.mode : saved);
         // A native VR session owns the frame: a Mode request from the switchable session before it no longer changes anything.
         if (pending && !state.nativeOutput) throw new HttpError(409, 'Output is changing; Environment was not applied');
-        if (intent === 'mr') throw new HttpError(409, 'Environment is hidden while Output is MR; it was not applied');
+        if (intent === 'mr' && asked.mr === undefined) throw new HttpError(409, 'Environment is hidden while Output is MR; it was not applied');
+        if (intent !== 'mr' && asked.color === undefined) throw new HttpError(409, 'The MR look shows only while Output is MR; it was not applied');
         if (held.environment?.document === asked.document && (asked.sent as number) < (held.environment.sent ?? 0)) throw new HttpError(409, 'A newer Environment choice is already held');
       }
       // A switch to MR ends an unconfirmed request, so it cannot draw when VR returns; the last confirmed color stays.

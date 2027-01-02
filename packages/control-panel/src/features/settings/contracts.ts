@@ -11,7 +11,7 @@ export interface RuntimeSettings {
   renderingBaseline?: RenderBaseline;
   cursor?: { cursor?: string; cursorScale?: number };
   headset?: { hands?: boolean; controllers?: boolean; controllerModels?: ControllerModelsMode; controllerRay?: boolean; handRay?: boolean; pointer?: Partial<PointerLook>; mode?: HeadsetModeRequest; modeProbe?: HeadsetModeProbe; modeGeneration?: string; confirmedMode?: HeadsetModeProbe & { mode: 'mr' | 'vr' };
-    /** this Run's temporary Environment color, shown after a frame drew it; `confirmedEnvironment` is the last one that did */
+    /** this Run's temporary Environment color and MR look, shown after a frame drew it; `confirmedEnvironment` is the last one that did */
     environment?: HeadsetEnvironmentRequest; confirmedEnvironment?: HeadsetEnvironmentRequest;
     /** only read (GET): the Output receipt and immersive session a request must carry, as the run state shows them */
     environmentOutput?: string };
@@ -27,7 +27,9 @@ export interface HeadsetEnvironmentRequest extends HeadsetModeProbe {
   sent?: number;
   /** the Output and immersive session the pick was made in (see `environmentOutput`) */
   output?: string;
-  color: string;
+  /** a Color for VR, an MR look, or both: the whole choice the panel shows, so one confirmation covers it */
+  color?: string;
+  mr?: import('@app/runtime/core').MrLook;
 }
 
 export interface HeadsetModeRequest extends HeadsetModeProbe {

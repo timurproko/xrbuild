@@ -69,6 +69,17 @@ test('Environment draws a Color in both eyes, and only where VR owns the backdro
     for (const eye of mr.color) assert.equal(eye[3], 0, 'MR stays see-through whatever is chosen');
     assert.ok(!mr.reports.some((stage: string) => stage.endsWith(':ok')));
 
+    // MR look: the one premultiplied colour MR clears to, both eyes, alpha included. The neutral look is the see-through default.
+    const look = await run('mr-look');
+    const expected: Record<string, number[]> = { dim50: [0, 0, 0, 128], black: [0, 0, 0, 255], tint50: [128, 77, 37, 128], tint100: [255, 154, 74, 255], both: [128, 77, 37, 191], neutral: [0, 0, 0, 0] };
+    for (const [name, pixel] of Object.entries(expected)) {
+      assert.equal(look.looksConfirmed[name], true, `${name} was drawn and confirmed`);
+      assert.equal(look.looks[name].length, 2);
+      for (const eye of look.looks[name]) for (let i = 0; i < 4; i++) assert.ok(Math.abs(eye[i] - pixel[i]) <= 1, `${name}: ${JSON.stringify(eye)} is not ${JSON.stringify(pixel)}`);
+    }
+    assert.equal(look.colorInMr.confirmed, false, 'a Color request is not confirmed in MR');
+    for (const eye of look.colorInMr.eyes) assert.equal(eye[3], 0, 'and leaves MR see-through');
+
     const optOut = await run('optout');
     both(optOut.color, LEGACY, 'the passthroughBackground opt-out keeps the app in charge');
 
