@@ -1,7 +1,7 @@
 import type { VoiceAssistant, Outcome } from '../assistant.ts';
 import type { SpeechLanguage, VoiceEvent, VoiceSettings } from '../types.ts';
 import { wordsText, type Accuracy, type AsrEvent, type LidReading, type Word } from './core.ts';
-import { judge, languageName, LID_AT, LID_MOVE, type Verdict } from './language.ts';
+import { close, judge, languageName, LID_AT, moveBar, type Verdict } from './language.ts';
 import type { MicrophoneFailure } from './capture.ts';
 
 /** One recognition at a time. The controller serialises every call, so an implementation may be a worker or a plain object. */
@@ -72,17 +72,36 @@ export type SpeechEvent =
 const RATE = 16000;
 const PRE_ROLL_SECONDS = 1.5;
 const SHORT_PRE_ROLL_SECONDS = 0.3;
-/** TinyASR does not always report the end of a turn after a pause (a replay after a language switch may lose it), so this much audio without a changed word ends it. */
+/**
+ * Only the English, Russian and Ukrainian pack has an end-of-turn model (the German and Polish packs report no end), and it
+ * may be unsure of a short sentence, so this much audio without a changed word or more speech ends a turn too.
+ */
 const QUIET_END_SECONDS = 1.6;
 
 interface OpenTurn {
-  language: SpeechLanguage; source: 'detected' | 'fixed' | 'kept';
-  chunks: Float32Array[]; samples: number; words: Word[]; open: string;
-  /** Some words were recognised: from here on every chunk is kept, since a language change replays the turn. */
+  /** The language the turn is recognised in, and the one it started in: the last language heard, or the fixed one. */
+  language: SpeechLanguage; from: SpeechLanguage; source: 'detected' | 'fixed' | 'kept';
+  /** The audio kept for a replay, and its length in samples: before anyone speaks only a short lead-in is kept. */
+  chunks: Float32Array[]; samples: number;
+  /** Samples heard since the turn opened. Every position below counts in these, so dropping the lead-in moves none of them. */
+  at: number;
+  words: Word[]; open: string;
+  /**
+   * The words heard so far without punctuation or case. The quiet restarts when the recogniser shows changed words as it
+   * hears them, not when its final pass mends words already shown: a second and a half after German "Geh zurück!" it
+   * commits "Geh zurück.", and "Noch einmal" may be committed as "Noch einmal einmal".
+   */
+  said: string;
+  /** Some words were recognised. */
   spoken: boolean;
-  /** TinyLID was sure of the language at the bar of the speech heard so far. */
-  sure: boolean; stage: number; checkedAt: number;
-  refused?: string; refusedText?: string; refusedAt?: number;
+  /**
+   * Seconds of speech the voice detector heard in the kept audio, and where it last heard more. A recogniser in another
+   * language may write no word for a sentence, so speech is noticed here too.
+   */
+  speech: number; voicedAt: number;
+  /** TinyLID was sure of the language at the bar of the speech heard so far; `sureSpeech` is how much speech that verdict had. */
+  sure: boolean; sureSpeech: number; stage: number; checkedAt: number;
+  refused?: string; refusedText?: string;
   changedAt: number; firstWordAt: number | null; endAt: number | null; asrMs: number; lidMs: number;
 }
 
@@ -278,8 +297,8 @@ export class SpeechController {
   }
 
   private blank(): OpenTurn {
-    const fixed = this.settings.spoken !== 'auto';
-    return { language: fixed ? this.settings.spoken as SpeechLanguage : this.last, source: fixed ? 'fixed' : 'kept', chunks: [], samples: 0, words: [], open: '', spoken: false, sure: fixed, stage: 0, checkedAt: 0, changedAt: 0, firstWordAt: null, endAt: null, asrMs: 0, lidMs: 0 };
+    const fixed = this.settings.spoken !== 'auto', language = fixed ? this.settings.spoken as SpeechLanguage : this.last;
+    return { language, from: language, source: fixed ? 'fixed' : 'kept', chunks: [], samples: 0, at: 0, words: [], open: '', said: '', spoken: false, speech: 0, voicedAt: 0, sure: fixed, sureSpeech: 0, stage: 0, checkedAt: 0, changedAt: 0, firstWordAt: null, endAt: null, asrMs: 0, lidMs: 0 };
   }
 
   private async openTurn(): Promise<void> {
@@ -288,71 +307,88 @@ export class SpeechController {
     this.set({ language: turn.language, languageSource: turn.source });
   }
 
-  private apply(turn: OpenTurn, events: AsrEvent[]): boolean {
-    let ended = false;
+  /** Takes the recogniser's events into the turn. A replay re-recognises speech already heard, so it does not restart the quiet. */
+  private apply(turn: OpenTurn, events: AsrEvent[], replay = false): boolean {
+    // The end of the turn, in the recognition's own seconds; a word that ends after it means the speaker went on.
+    let endOfTurn: number | null = null, hearing = false;
+    const spokeAfter = (words: readonly Word[]) => { if (endOfTurn !== null && words.some(word => word.end > endOfTurn!)) endOfTurn = null; };
     for (const event of events) {
-      if (event.type === 'commit') { turn.words.push(...event.words); turn.open = ''; } else if (event.type === 'replace') { turn.words = [...event.words]; turn.open = ''; } else if (event.type === 'partial') {
-        turn.open = wordsText([...event.open, ...event.tail]);
-      } else if (event.type === 'eou' && event.p > 0.5) { turn.endAt = turn.samples / RATE; ended = true; }
+      if (event.type === 'commit') { turn.words.push(...event.words); turn.open = ''; spokeAfter(event.words); } else if (event.type === 'replace') { turn.words = [...event.words]; turn.open = ''; spokeAfter(event.words); } else if (event.type === 'partial') {
+        const words = [...event.open, ...event.tail];
+        turn.open = wordsText(words); spokeAfter(words); hearing ||= words.length > 0;
+      } else if (event.type === 'eou' && event.p > 0.5) endOfTurn = event.at;
     }
+    if (endOfTurn !== null) turn.endAt = turn.at / RATE;
     const heard = [wordsText(turn.words), turn.open].filter(Boolean).join(' ');
-    if (heard && turn.firstWordAt === null) turn.firstWordAt = turn.samples / RATE;
+    if (heard && turn.firstWordAt === null) turn.firstWordAt = turn.at / RATE;
     if (heard) turn.spoken = true;
-    if (heard !== this.snap.partial) turn.changedAt = turn.samples;
+    const said = heard.toLowerCase().replace(/[^\p{L}\p{N}]+/gu, ' ').trim();
+    if (said !== turn.said) { if (!replay && (hearing || !turn.said)) turn.changedAt = turn.at; turn.said = said; }
     if (heard !== this.snap.partial) this.set({ partial: heard, state: heard ? 'hearing' : this.snap.state });
-    return ended;
+    return endOfTurn !== null;
   }
+
+  /** Someone spoke in this turn: the recogniser wrote a word or the voice detector heard speech. From then on every chunk is kept, since a language change replays the turn. */
+  private heard(turn: OpenTurn): boolean { return turn.spoken || turn.speech > 0; }
 
   private async take(pcm: Float32Array): Promise<void> {
     const turn = this.turn!;
-    turn.chunks.push(pcm); turn.samples += pcm.length;
+    turn.chunks.push(pcm); turn.samples += pcm.length; turn.at += pcm.length;
     // Before anyone speaks only a short lead-in is kept, so a minute of silence is not a minute of audio to replay.
-    if (!turn.spoken) while (turn.samples - turn.chunks[0].length >= PRE_ROLL_SECONDS * RATE) turn.samples -= turn.chunks.shift()!.length;
+    if (!this.heard(turn)) while (turn.samples - turn.chunks[0].length >= PRE_ROLL_SECONDS * RATE) turn.samples -= turn.chunks.shift()!.length;
     const started = this.now();
     const events = await this.options.engine.push(pcm);
     turn.asrMs += this.now() - started;
     const ended = this.apply(turn, events);
     // A switch replays the turn, and the replay may be where the end of the turn is heard.
     const replayed = !this.holding || this.settings.listening === 'continuous' ? await this.checkLanguage(turn) : false;
-    // A sentence in a language that is off may give the recogniser no words at all, so the refusal itself starts the quiet.
-    const quiet = (turn.spoken || turn.refused) && turn.samples - Math.max(turn.changedAt, turn.refusedAt ?? 0) >= QUIET_END_SECONDS * RATE;
+    const quiet = this.heard(turn) && turn.at - Math.max(turn.changedAt, turn.voicedAt) >= QUIET_END_SECONDS * RATE;
     if ((ended || replayed || quiet) && this.settings.listening === 'continuous') await this.endTurn(this.now());
   }
 
   // ---- language --------------------------------------------------------------------------------------------------------
 
-  /** Asks TinyLID as the turn reaches each amount of speech, and re-recognises the turn when it hears another language. */
+  /** Several languages can be heard: the speech is measured, so another language is noticed or refused. */
+  private get measured(): boolean { return this.settings.spoken !== 'auto' || this.languages.length > 1; }
+
+  /**
+   * Each half second of new audio, asks the voice detector whether anyone speaks and, as the speech reaches each amount,
+   * TinyLID which language it is; a sure verdict re-recognises the turn in that language. Returns true when that replay
+   * heard the end of the turn. A move between close languages and a refusal wait for the end of the sentence, when all of
+   * its speech is heard.
+   */
   private async checkLanguage(turn: OpenTurn): Promise<boolean> {
-    const auto = this.settings.spoken === 'auto';
-    if ((auto && this.languages.length < 2) || turn.sure && auto || turn.refused || turn.stage >= LID_AT.length) return false;
+    if (!this.measured) return false;
+    const asking = this.settings.spoken === 'auto' && !turn.sure && turn.stage < LID_AT.length;
+    // With the language settled, the recogniser's words show the speech; until it writes one, the voice detector listens.
+    if (!asking && turn.spoken) return false;
     // Reading the speech costs a pass over the turn's audio, so it is done each half second of new audio only.
-    if (turn.samples - turn.checkedAt < RATE / 2) return false;
-    turn.checkedAt = turn.samples;
-    const [seconds, bar] = LID_AT[turn.stage];
-    const verdict = await this.listen(turn, seconds, seconds);
-    if (!verdict) return false;
+    if (turn.at - turn.checkedAt < RATE / 2) return false;
+    turn.checkedAt = turn.at;
+    const [seconds, bar] = LID_AT[Math.min(turn.stage, LID_AT.length - 1)];
+    const verdict = await this.listen(turn, asking ? seconds : Infinity, seconds);
+    if (!verdict || !asking) return false;
     turn.stage++;
-    if (verdict.outside) { this.refuse(turn, verdict); return false; }
-    if (this.settings.spoken !== 'auto') { if (verdict.language !== this.settings.spoken && verdict.p >= bar) this.refuse(turn, verdict); return false; }
-    if (verdict.p >= bar) { turn.sure = true; await this.switchTo(turn, verdict.language, 'detected'); }
+    if (verdict.outside || verdict.p < bar || close(turn.language, verdict.language)) return false;
+    turn.sure = true; turn.sureSpeech = turn.speech;
+    return this.switchTo(turn, verdict.language, 'detected');
   }
 
-  /** TinyLID's verdict on the turn so far, or null while there is less than `minSeconds` of speech in it. */
+  /** TinyLID's verdict on the turn so far, or null while there is less than `minSeconds` of speech in it. Notes how much speech the voice detector heard. */
   private async listen(turn: OpenTurn, minSeconds: number, maxSeconds: number): Promise<Verdict | null> {
     const started = this.now();
     // A fixed language is still measured against the others that are on, so another language is noticed.
     const among = this.settings.spoken === 'auto' ? this.languages : [...new Set([this.settings.spoken as SpeechLanguage, ...this.languages])];
     const reading = await this.options.engine.identify(this.join(turn), among, minSeconds, maxSeconds);
     turn.lidMs += this.now() - started;
+    if (reading.speechSeconds > turn.speech) { turn.speech = reading.speechSeconds; turn.voicedAt = turn.at; }
     return judge(reading, this.options.engine.codes, among);
   }
 
-  private refuse(turn: OpenTurn, verdict: Verdict) {
-    const code = verdict.outside?.code ?? verdict.language;
-    turn.refused = code; turn.refusedAt = turn.samples;
-    turn.refusedText = this.settings.spoken !== 'auto' && !verdict.outside
-      ? `Heard ${languageName(code)}, but this app listens for ${languageName(this.settings.spoken)}`
-      : `Heard ${languageName(code)}, which is not turned on`;
+  /** Speech that fits none of the chosen languages: the only speech refused for its language. */
+  private refuse(turn: OpenTurn, outside: { code: string }) {
+    turn.refused = outside.code;
+    turn.refusedText = `Heard ${languageName(outside.code)}, which is not turned on`;
   }
 
   private join(turn: OpenTurn): Float32Array {
@@ -368,13 +404,14 @@ export class SpeechController {
     if (language === turn.language) { this.set({ language, languageSource: source }); return false; }
     turn.language = language; turn.words = []; turn.open = '';
     await this.options.engine.begin(language, this.settings.accuracy);
-    let ended = false;
+    // Applied together, so an end of turn heard early in the replay counts only when no words follow it.
+    const events: AsrEvent[] = [];
     for (const chunk of turn.chunks) {
       const started = this.now();
-      const events = await this.options.engine.push(chunk);
+      events.push(...await this.options.engine.push(chunk));
       turn.asrMs += this.now() - started;
-      ended = this.apply(turn, events) || ended;
     }
+    const ended = this.apply(turn, events, true);
     this.set({ language, languageSource: source });
     return ended;
   }
@@ -390,25 +427,16 @@ export class SpeechController {
     try {
       // Words still open are final now.
       const flush = async () => { const t = this.now(); this.apply(turn, await this.options.engine.finish()); turn.asrMs += this.now() - t; };
-      await flush();
-      if (wordsText(turn.words)) {
-        if (!turn.sure && !turn.refused && (this.settings.spoken !== 'auto' || this.languages.length > 1)) {
-          // A short sentence may never have reached TinyLID's bar: its best guess decides when it is likely enough.
-          const verdict = await this.listen(turn, 0.3, 20);
-          if (verdict?.outside) this.refuse(turn, verdict);
-          else if (verdict && this.settings.spoken === 'auto' && verdict.language !== turn.language && verdict.p >= LID_MOVE) {
-            await this.switchTo(turn, verdict.language, 'detected');
-            await flush();
-          } else if (verdict && this.settings.spoken === 'auto' && verdict.p >= LID_MOVE) turn.source = 'detected';
-        }
-        text = wordsText(turn.words);
-      }
+      // The language of the whole sentence is read while the recogniser finishes: they run in separate workers.
+      const [verdict] = await Promise.all([this.settleReading(turn), flush()]);
+      if (verdict) await this.settle(turn, verdict, flush);
+      text = wordsText(turn.words);
     } catch (error) {
       this.snapResult({ kind: 'error', text: error instanceof Error ? error.message : String(error) });
     }
     if (this.settings.spoken === 'auto' && turn.source === 'detected') this.last = turn.language;
     const timing = (outcome: Outcome | null, commandMs: number): Timing => ({
-      audioSeconds: turn.samples / RATE, firstWordAt: turn.firstWordAt, endOfTurnAt: turn.endAt, asrMs: turn.asrMs, lidMs: turn.lidMs,
+      audioSeconds: turn.at / RATE, firstWordAt: turn.firstWordAt, endOfTurnAt: turn.endAt, asrMs: turn.asrMs, lidMs: turn.lidMs,
       afterEndMs: this.now() - endedAt, commandMs,
     });
     // The next turn is open at once, so words said right after this one are not lost.
@@ -425,6 +453,31 @@ export class SpeechController {
     const full = timing(outcome, this.now() - ran);
     this.set({ timing: full, state: this.idleState() });
     this.emit({ type: 'turn', turn: { text, language: turn.language, languageSource: turn.source, outcome, timing: full } });
+  }
+
+  /**
+   * TinyLID's verdict on all the speech of a finished sentence, or null when none is needed: one language and no choice, no
+   * speech, or a language settled on two seconds of speech or more. A verdict on the first second of a short sentence is
+   * not the last word, since its opening may sound like a close relative (Russian "Подтверди" is heard as Ukrainian).
+   */
+  private async settleReading(turn: OpenTurn): Promise<Verdict | null> {
+    if (!this.measured || !this.heard(turn)) return null;
+    if (this.settings.spoken === 'auto' && turn.sure && turn.sureSpeech >= LID_AT[1][0]) return null;
+    return this.listen(turn, 0.3, 20);
+  }
+
+  /**
+   * Decides the finished sentence's language from the verdict on all its speech. Speech that fits none of the chosen
+   * languages is refused; a fixed Spoken language keeps its language. On automatic the sentence moves away from the
+   * language of the sentences before it only at `moveBar`, else it is recognised in that language, also when a check on its
+   * first second had moved it.
+   */
+  private async settle(turn: OpenTurn, verdict: Verdict, flush: () => Promise<void>): Promise<void> {
+    if (verdict.outside) { this.refuse(turn, verdict.outside); return; }
+    if (this.settings.spoken !== 'auto') return;
+    const moves = verdict.language === turn.from || verdict.p >= moveBar(turn.speech, turn.from, verdict.language);
+    const language = moves ? verdict.language : turn.from;
+    if (language !== turn.language) { await this.switchTo(turn, language, moves ? 'detected' : 'kept'); await flush(); } else if (moves) turn.source = 'detected';
   }
 
   private idleState(): SpeechState { return !this.running ? 'off' : this.settings.listening === 'continuous' ? 'listening' : 'waiting'; }

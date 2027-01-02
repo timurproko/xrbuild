@@ -1,0 +1,42 @@
+# Design
+
+## Causes found on the recorded clips
+
+Sentences were played through the real recogniser, language identifier and controller at shrinking gaps.
+
+- **Speech the recogniser wrote no word for was thrown away.** Before the first recognised word only a short lead-in was
+  kept. A sentence in a language other than the current recogniser's could give no word for a second or more, so its
+  start was cut and the language check, which counted the kept audio, never reached its first reading. The voice
+  detector's own count of speech now marks a turn as heard, and every position is counted from the start of the turn.
+- **The end of a turn was lost.** A language switch replays the turn in the new language; an end of turn heard in that
+  replay was dropped, and the German and Polish packs report no end of turn at all. Their ends came only from the quiet
+  timer, and the final pass, which rewrites punctuation or words about 1.6 s after speech ends ("Geh zurück!" to
+  "Geh zurück."), restarted that timer, so the turn ran into the next sentence. Now a replay's end of turn counts when no
+  word follows it, and only newly heard words or more speech restart the quiet; the 1.6 s quiet itself is unchanged.
+- **Language detection on short audio.** A reading on the first second of a short sentence was final, a finished sentence
+  moved to another language at 0.4, and the refusal rule turned away chosen-language speech that the identifier also
+  gave to a language that is not chosen: judged on whole clips under every choice of the five languages, it refused a
+  Polish, German or English command 44 times. The whole sentence now decides.
+- **A busy recogniser loses no audio.** Every chunk waits in the controller's queue; nothing is dropped, only delayed.
+
+## Decisions
+
+- **The last language weighs strongly.** On automatic the finished sentence moves away from the language the turn
+  started in only when the identifier's share among the chosen languages reaches 0.85 on under 2 s of speech and 0.6
+  on more; between Russian and Ukrainian 0.95 and 0.85. A mid-sentence move between those two waits for the end.
+  Below the bar the sentence is recognised again in the earlier language. Comparing both transcripts was not used: the
+  recogniser gives no confidence, and a second recognition doubles the cost of every sentence.
+- **Refuse only what fits none of the chosen languages.** A sentence is refused when it has at least 2 s of speech, one
+  language that is not chosen holds 0.95 or more, and the chosen languages together hold under 0.03. Under every choice
+  of the five languages no recorded sentence in a chosen language reaches it; clearly spoken English or Ukrainian with
+  that language off does. Shorter or less certain speech is recognised in the likeliest chosen language.
+- **A fixed Spoken language** still measures the speech, so speech in none of the chosen languages is refused, but it
+  never moves the sentence to another language and never refuses it for sounding like one.
+
+## Trade-offs
+
+- Switching language on every short sentence now needs clearer evidence: a short sentence that the identifier is not
+  sure of stays in the earlier language. One real switch (five languages in turn) is kept in the tests.
+- Speed against separation: a sentence in German or Polish ends 1.6 s after speech stops, as before, since those packs
+  report no end of turn. Sentences said with less quiet than that between them join; a shorter quiet would split
+  sentences at natural pauses. This work changes neither.

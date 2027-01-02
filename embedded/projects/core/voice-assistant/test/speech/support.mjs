@@ -60,8 +60,25 @@ export function readWav(file) {
 export const clip = name => readWav(path.join(clipDir, name));
 export const clipInfo = name => CLIPS.find(entry => entry.file === name);
 
+/**
+ * The clip with its longest quiet between words widened to `seconds`, as when a speaker stops to think mid-sentence.
+ * Quiet is a 20 ms window under -45 dBFS.
+ */
+export function withPause(audio, seconds) {
+  const w = 320, loud = [];
+  for (let i = 0; i + w <= audio.length; i += w) { let s = 0; for (let j = i; j < i + w; j++) s += audio[j] * audio[j]; loud.push(Math.sqrt(s / w) > 0.0056); }
+  let best = { at: 0, length: 0 };
+  for (let i = loud.indexOf(true), run = 0; i <= loud.lastIndexOf(true); i++) {
+    if (loud[i]) run = 0; else if (++run > best.length) best = { at: i - run + 1, length: run };
+  }
+  const cut = (best.at + Math.floor(best.length / 2)) * w, added = Math.max(0, Math.round(seconds * 16000) - best.length * w);
+  const out = new Float32Array(audio.length + added);
+  out.set(audio.subarray(0, cut)); out.set(audio.subarray(cut), cut + added);
+  return out;
+}
+
 /** Audio to the controller as a microphone would deliver it: 100 ms chunks, a lead-in and a pause after, as people leave. */
-export async function speak(controller, audio, { lead = 2, pause = 3.5 } = {}) {
+export async function speak(controller, audio, { lead = 0.3, pause = 2.2 } = {}) {
   const padded = new Float32Array(Math.round(lead * 16000) + audio.length + Math.round(pause * 16000));
   padded.set(audio, Math.round(lead * 16000));
   for (let at = 0; at < padded.length; at += 1600) await controller.feed(padded.subarray(at, Math.min(at + 1600, padded.length)));
