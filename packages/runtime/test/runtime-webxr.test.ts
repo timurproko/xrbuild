@@ -1737,18 +1737,18 @@ test('Browser video layout follows stereo and is unavailable in an immersive ses
   const renderer = fakeRenderer(), canvas = Object.assign(renderer.domElement, { dataset: {} as Record<string, string> });
   const runtime = new Runtime(renderer as unknown as THREE.WebGLRenderer, { pointer: false, xr: { button: false } });
   try {
-    assert.equal(canvas.dataset.xrbVideoLayout, 'mono');
-    runtime.setStereo(true); assert.equal(canvas.dataset.xrbVideoLayout, 'stereo');
+    assert.equal(canvas.dataset.previewVideoLayout, 'mono');
+    runtime.setStereo(true); assert.equal(canvas.dataset.previewVideoLayout, 'stereo');
     await tick();
     const layer = (runtime as unknown as { xrLayer: { start(session: unknown): Promise<unknown> } }).xrLayer;
     const start = layer.start.bind(layer); let release!: () => void;
     const gate = new Promise<void>(resolve => { release = resolve; });
     layer.start = async session => { await gate; return start(session); };
     const entering = runtime.enterXR(); await tick();
-    assert.equal(canvas.dataset.xrbVideoLayout, 'unavailable', 'the transition is unavailable before the XR renderer binds');
-    release(); await entering; assert.equal(canvas.dataset.xrbVideoLayout, 'unavailable');
-    await runtime.exitXR(); assert.equal(canvas.dataset.xrbVideoLayout, 'stereo');
-    runtime.setStereo(false); assert.equal(canvas.dataset.xrbVideoLayout, 'mono');
+    assert.equal(canvas.dataset.previewVideoLayout, 'unavailable', 'the transition is unavailable before the XR renderer binds');
+    release(); await entering; assert.equal(canvas.dataset.previewVideoLayout, 'unavailable');
+    await runtime.exitXR(); assert.equal(canvas.dataset.previewVideoLayout, 'stereo');
+    runtime.setStereo(false); assert.equal(canvas.dataset.previewVideoLayout, 'mono');
   } finally { runtime.dispose(); }
-  assert.equal(canvas.dataset.xrbVideoLayout, undefined);
+  assert.equal(canvas.dataset.previewVideoLayout, undefined);
 });

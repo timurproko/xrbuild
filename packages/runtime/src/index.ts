@@ -1040,7 +1040,7 @@ export class Runtime {
 
   private publishVideoLayout(): void {
     const data = this.renderer.domElement?.dataset;
-    if (!this.disposed && !this.host && !this.icon && data) data.xrbVideoLayout = this.presenting || this.xrPendingSession ? 'unavailable' : this._stereo ? 'stereo' : 'mono';
+    if (!this.disposed && !this.host && !this.icon && data) data.previewVideoLayout = this.presenting || this.xrPendingSession ? 'unavailable' : this._stereo ? 'stereo' : 'mono';
   }
 
   private emitView(): void {
@@ -1916,7 +1916,7 @@ export class Runtime {
   dispose(): void {
     if (this.disposed) return;
     this.disposed = true;
-    if (!this.host && this.renderer.domElement?.dataset) delete this.renderer.domElement.dataset.xrbVideoLayout;
+    if (!this.host && this.renderer.domElement?.dataset) delete this.renderer.domElement.dataset.previewVideoLayout;
     this.immersiveRun?.dispose(); this.immersiveRun = null;
     this.xrHandStream.dispose();
     this.xrOpaqueBackground.dispose();

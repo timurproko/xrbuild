@@ -70,12 +70,12 @@ export function sameFrameTree(a: FrameTree, b: FrameTree): boolean {
 
 interface LayoutReading { layout: string; full: boolean; changed: boolean }
 export const WATCH_LAYOUT = `(() => {
-  const canvases = [...document.querySelectorAll('canvas[data-xrb-video-layout]')];
+  const canvases = [...document.querySelectorAll('canvas[data-preview-video-layout]')];
   if (canvases.length !== 1) return null;
   const canvas = canvases[0], state = { canvas, changed: false };
-  const changed = records => { if (records.some(r => r.type === 'attributes' && (r.target === canvas || r.attributeName === 'data-xrb-video-layout' && r.target.tagName === 'CANVAS') || r.type === 'childList' && ([...r.removedNodes].some(n => n === canvas || n.contains?.(canvas)) || [...r.addedNodes].some(n => n.matches?.('canvas[data-xrb-video-layout]') || n.querySelector?.('canvas[data-xrb-video-layout]'))))) state.changed = true; };
+  const changed = records => { if (records.some(r => r.type === 'attributes' && (r.target === canvas || r.attributeName === 'data-preview-video-layout' && r.target.tagName === 'CANVAS') || r.type === 'childList' && ([...r.removedNodes].some(n => n === canvas || n.contains?.(canvas)) || [...r.addedNodes].some(n => n.matches?.('canvas[data-preview-video-layout]') || n.querySelector?.('canvas[data-preview-video-layout]'))))) state.changed = true; };
   const observer = new MutationObserver(changed);
-  observer.observe(document, { subtree: true, childList: true, attributes: true, attributeFilter: ['data-xrb-video-layout', 'style', 'class', 'width', 'height'] });
+  observer.observe(document, { subtree: true, childList: true, attributes: true, attributeFilter: ['data-preview-video-layout', 'style', 'class', 'width', 'height'] });
   globalThis.__xrbVideoWatch = { state, observer, changed };
   return true;
 })()`;
@@ -83,7 +83,7 @@ export const READ_LAYOUT = `(() => {
   const watch = globalThis.__xrbVideoWatch; if (!watch) return null;
   watch.changed(watch.observer.takeRecords());
   const canvas = watch.state.canvas, r = canvas.getBoundingClientRect();
-  return { layout: canvas.dataset.xrbVideoLayout, changed: watch.state.changed || !canvas.isConnected,
+  return { layout: canvas.dataset.previewVideoLayout, changed: watch.state.changed || !canvas.isConnected,
     full: Math.abs(r.left) <= 1 && Math.abs(r.top) <= 1 && Math.abs(r.right - innerWidth) <= 1 && Math.abs(r.bottom - innerHeight) <= 1 };
 })()`;
 const FULL_FRAME = `(() => { const frames = [...document.querySelectorAll('iframe')]; if (frames.length !== 1) return false;

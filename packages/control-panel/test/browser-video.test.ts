@@ -38,7 +38,7 @@ test('frame ownership changes on any document, route, or child-frame replacement
 test('the live layout refuses ambiguity and remembers even a reverted layout or canvas removal', async () => {
   const { runInNewContext } = await import('node:vm');
   const { WATCH_LAYOUT, READ_LAYOUT } = await import('../src/browser-video.ts');
-  const canvas = { dataset: { xrbVideoLayout: 'stereo' }, isConnected: true, getBoundingClientRect: () => ({ left: 0, top: 0, right: 800, bottom: 600 }) };
+  const canvas = { dataset: { previewVideoLayout: 'stereo' }, isConnected: true, getBoundingClientRect: () => ({ left: 0, top: 0, right: 800, bottom: 600 }) };
   let records: any[] = [], canvases: any[] = [canvas];
   class Observer { constructor(_callback: (records: any[]) => void) {} observe() {} takeRecords() { const got = records; records = []; return got; } }
   const context = { document: { querySelectorAll: () => canvases }, MutationObserver: Observer, innerWidth: 800, innerHeight: 600 };
@@ -50,7 +50,7 @@ test('the live layout refuses ambiguity and remembers even a reverted layout or 
   records.push({ type: 'childList', removedNodes: [canvas] });
   assert.equal(runInNewContext(READ_LAYOUT, context).changed, true, 'removing and restoring the canvas ends the clip');
   assert.equal(runInNewContext(WATCH_LAYOUT, context), true);
-  records.push({ type: 'attributes', target: { tagName: 'CANVAS' }, attributeName: 'data-xrb-video-layout' });
+  records.push({ type: 'attributes', target: { tagName: 'CANVAS' }, attributeName: 'data-preview-video-layout' });
   assert.equal(runInNewContext(READ_LAYOUT, context).changed, true, 'a second runtime layout makes the source ambiguous');
   canvases = [canvas, canvas];
   assert.equal(runInNewContext(WATCH_LAYOUT, context), null, 'two candidate canvases cannot identify the app layout');
