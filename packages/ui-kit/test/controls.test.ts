@@ -816,9 +816,9 @@ test('text field: a focused field takes the keyboard (type, Backspace, Shift+Ent
     name.setValue('');
     assert.equal(hint(name), 'Required');
     name.focus(); assert.equal(hint(name), 'Type or speak');
-    name.setDictating(true); assert.equal(hint(name), 'Dictating, say "Done" to finish');
+    name.setDictating(true); assert.equal(hint(name), 'Dictating · say "Done" to finish');
     name.setError('City is needed'); assert.equal(hint(name), 'City is needed');
-    name.setValue('x'); assert.equal(hint(name), 'Dictating, say "Done" to finish', 'typing takes the error away');
+    name.setValue('x'); assert.equal(hint(name), 'Dictating · say "Done" to finish', 'typing takes the error away');
     name.dispose(); note.dispose();
     assert.equal(handlers.size, 0);
   } finally { [g.addEventListener, g.removeEventListener] = saved; }
