@@ -284,9 +284,7 @@ The recorder SHALL accept verified raw provider publications produced by its own
 
 ### Requirement: Viewer timeline and recording actions
 
-The Hands viewer SHALL present position and In/Out trim handles on one timeline, with position seeking and trim independently operable, including when controls coincide. The viewer header SHALL identify the recording and platform on one line and provide its applicable eye switch and actions. Card context actions SHALL provide the applicable recording management actions.
-
-The More options menu SHALL offer one Save… command for video and single-image photos, and Save left eye… and Save right eye… for stereo photos. Save actions SHALL open the system save dialog where supported.
+The Hands viewer SHALL show position and adjustable In/Out handles on one timeline, with seeking and trimming independently operable at coincident positions. Its one-line header SHALL identify the recording and platform and show applicable eye controls and actions. Card context actions SHALL provide recording management actions. More options SHALL offer Save… for video and single-image photos, or Save left eye… and Save right eye… for stereo photos, using the system dialog where supported.
 
 #### Scenario: Save a recording
 - **WHEN** a person chooses a save action and accepts the system dialog
