@@ -10,7 +10,7 @@ import { ArrowRight } from 'lucide';
 import { Segmented } from '../src/segmented.ts';
 import { Slider } from '../src/slider.ts';
 import { Label } from '../src/label.ts';
-import { GlassCard, Keyboard, OptionTiles, StepBar, Stepper, Swatches, TextField } from '../src/index.ts';
+import { GlassCard, Keyboard, OptionTiles, StepBar, Stepper, Swatches, TextField, accentThemeFor } from '../src/index.ts';
 import { setMuted } from '../src/sound.ts';
 import { Switch } from '../src/switch.ts';
 import { Trackball } from '../src/trackball.ts';
@@ -951,4 +951,37 @@ test('the voice highlight draws a ring around a control\'s body, never its title
   toggle.setTitleLayout('below');
   assert.ok(toggle.title.position.y < 0 && toggle.title.position.x === 0);
   toggle.dispose(); field.dispose();
+});
+
+test('text field: a focused Accent field keeps its dark blue well and shows a ring; an error ring keeps its own colour', () => {
+  const field = new TextField({ title: 'Name', theme: accentThemeFor('#4a7dff') });
+  const inner = field as unknown as { well: THREE.Mesh<THREE.BufferGeometry, THREE.MeshBasicMaterial>; ring: THREE.Mesh<THREE.BufferGeometry, THREE.MeshBasicMaterial> };
+  const wellBefore = inner.well.material;
+  field.focus();
+  for (let i = 0; i < 40; i++) field.update(0.05);
+  assert.equal(inner.well.material, wellBefore, 'focus does not swap the well for a black one');
+  assert.ok(inner.ring.material.opacity > 0.5, 'the focus ring shows in Accent');
+  field.blur();
+  field.setError('Name is needed');
+  for (let i = 0; i < 40; i++) field.update(0.05);
+  assert.ok(inner.ring.material.opacity >= 0.8);
+  assert.equal(inner.ring.material.color.getHexString(), 'ff6b6b', 'an error keeps its red');
+  field.dispose();
+});
+
+test('title above: each control says only its value (Gold, 5 of 10, 2 gifts), and its longer status again below', () => {
+  const status = (control: { status: Label }) => control.status.value;
+  const swatches = new Swatches('Color', [{ value: 'red', label: 'Red', color: '#ff0000' }, { value: 'gold', label: 'Gold', color: '#d4a017' }], 1);
+  const seg = new Segmented('Ribbon', ['None', 'Silk', 'Gold'], 1);
+  const slider = new Slider({ title: 'Size', steps: 10, value: 4 / 9 });
+  const stepper = new Stepper('Quantity', 2, 1, 5, { unit: ['gift', 'gifts'] });
+  const all = [swatches, seg, slider, stepper] as const;
+  assert.deepEqual([swatches, seg, slider, stepper].map(status), ['Selected: Gold', 'Selected: Silk', 'Step: 5 / 10', 'Value: 2']);
+  for (const control of all) control.setTitleLayout('above');
+  assert.deepEqual([swatches, seg, slider, stepper].map(status), ['Gold', 'Silk', '5 of 10', '2 gifts']);
+  stepper.set(1);
+  assert.equal(status(stepper), '1 gift');
+  for (const control of all) control.setTitleLayout('below');
+  assert.deepEqual([swatches, seg, slider, stepper].map(status), ['Selected: Gold', 'Selected: Silk', 'Step: 5 / 10', 'Value: 1']);
+  for (const control of all) control.dispose();
 });

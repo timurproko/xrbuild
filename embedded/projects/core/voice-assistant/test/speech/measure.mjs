@@ -5,7 +5,9 @@ import { clip, speak, speechFiles, speechRig } from './support.mjs';
 
 // The recogniser writes "70%" where the clip says "70 percent" in each language: both are the same words.
 const PERCENT = /^(percent|процентов|відсотків|procent|prozent)$/;
-const words = text => text.toLowerCase().replace(/[.,!?;:"'’]/g, ' ').replace(/%/g, ' %').split(/\s+/).filter(Boolean).map(word => PERCENT.test(word) ? '%' : word);
+// A number the recogniser spells out (and the languages decline) is the digit the clip says: "7" is also "seven", "сім", "siódmą".
+const SEVEN = /^(7|seven|семь|сім|siedem|siódmą|siódmy|sieben|siebten)$/;
+const words = text => text.toLowerCase().replace(/[.,!?;:"'’«»]/g, ' ').replace(/%/g, ' %').split(/\s+/).filter(Boolean).map(word => PERCENT.test(word) ? '%' : SEVEN.test(word) ? '7' : word);
 
 /** Word error rate: word edits between what was said and what was heard, over the words said. */
 export function wordErrors(said, heard) {

@@ -27,7 +27,6 @@ const SIZE = 0.0092, LINE = 0.0128, PAD = 0.008, SINGLE_H = 0.03, DEFAULT_W = 0.
 const DANGER = '#ff6b6b';
 /** Words still being heard: a little dimmer than final text, still light. */
 const HEARD = '#c9d3e3';
-const BLACK = new THREE.Color('#000000');
 /** Where a change to the field came from. */
 export type TextSource = InputSource | 'code' | 'voice' | 'keyboard';
 export const DICTATING_HINT = 'Dictating · say "Done" to finish';
@@ -227,22 +226,12 @@ export class TextField extends Control {
     this.fade(0);
   }
 
-  private readonly blackWell = new THREE.MeshBasicMaterial({ color: BLACK });
-  private litWell?: THREE.Material | THREE.Material[];
-
   update(dt: number): void {
     const s = this.poke.state;
     this.hover = approach(this.hover, this.enabled && (s.hovering || s.mouseOver || s.rayOver) ? 1 : 0, dt);
     this.glow = approach(this.glow, this.focused ? 1 : 0, dt);
     this.ring.material.color.set(this.error && !this.focused ? DANGER : this.theme.colors.accent);
-    // Accent: a focused well is black.
-    if (this.themeId === 'accent') {
-      const mesh = this.well as THREE.Mesh;
-      const black = this.glow > 0.5;
-      if (black && mesh.material !== this.blackWell) { this.litWell = mesh.material; mesh.material = this.blackWell; }
-      else if (!black && mesh.material === this.blackWell && this.litWell) mesh.material = this.litWell;
-    }
-    this.ring.material.opacity = Math.max(this.themeId === 'accent' ? 0 : this.glow * 0.95, this.error ? 0.8 : 0, this.hover * 0.25);
+    this.ring.material.opacity = Math.max(this.glow * 0.95, this.error ? 0.8 : 0, this.hover * 0.25);
     this.blink += dt;
     this.caret.material.opacity = this.focused ? (this.dictating ? 0.55 + 0.45 * Math.sin(this.blink * 6) : (Math.floor(this.blink * 1.9) % 2 ? 0 : 1)) : 0;
     this.fade(dt);

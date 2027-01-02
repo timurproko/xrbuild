@@ -86,7 +86,8 @@ export class OptionTiles extends Control {
     return { minX: -this.width / 2, maxX: this.width / 2, minY: -H / 2, maxY: H / 2, maxZ: 0.012 };
   }
 
-  private showStatus(): void { this.status.set(this.index < 0 ? 'Nothing picked' : `Selected: ${this.items[this.index].label}`); }
+  private showStatus(): void { this.status.set(this.index < 0 ? 'Nothing picked' : this.titleLayout === 'above' ? this.items[this.index].label : `Selected: ${this.items[this.index].label}`); }
+  protected override titleLayoutChanged(): void { this.showStatus(); }
 
   update(dt: number): void {
     this.tiles.forEach((tile, i) => {

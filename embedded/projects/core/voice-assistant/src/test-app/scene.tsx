@@ -307,7 +307,7 @@ function Workshop({ keyboardWhen }: { keyboardWhen?: 'headset' | 'field' }) {
           })}
           <SmallGift gift={G.gift || 'box'} color={hex} size={G.size} ribbon={G.ribbon} deco={G.deco} />
           <CardFace text={cardText} width={0.07} height={0.049} position={[0.215, 0, 0.035]} rotation={[0, -0.45, 0.08]} />
-          <VoiceStepper voiceId="quantity" voiceAliases={aliases('quantity')} title="Quantity" titleAbove value={G.quantity} min={1} max={5} unit="gifts" enabled={live} position={[0.17, -0.085, 0]}
+          <VoiceStepper voiceId="quantity" voiceAliases={aliases('quantity')} title="Quantity" titleAbove value={G.quantity} min={1} max={5} unit={['gift', 'gifts']} enabled={live} position={[0.17, -0.085, 0]}
             onChange={event => update({ quantity: event.value as number })} />
           <Label text="Simulated order: nothing is paid or sent." size={0.0068} weight={500} align="left" tone="muted" position={[LEFT, -0.1, 0.001]} />
           {nav('back', 'Back', LEFT + 0.039, () => goto(G.step - 1))}

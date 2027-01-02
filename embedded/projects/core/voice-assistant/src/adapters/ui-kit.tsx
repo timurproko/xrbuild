@@ -102,7 +102,7 @@ export function VoiceSlider({ voiceId, voiceLabel, voiceAliases, range, values, 
     const value = steps ? Math.round(norm * (steps - 1)) / (steps - 1) : Math.min(1, Math.max(0, norm));
     if (value === slider.value) return;
     slider.value = value;
-    slider.status.set(slider.labels ? slider.labels[slider.step] : steps ? `Step: ${slider.step + 1} / ${steps}` : `Value: ${value.toFixed(2)}`);
+    slider.showStatus();
     raise(slider, 'change', { value, step: slider.step });
   };
   useVoiceControl({ id: voiceId, kind: options ? 'choice' : 'slider', label: voiceLabel ?? props.title, aliases: voiceAliases, options, range: options ? undefined : span,
@@ -213,14 +213,14 @@ export function VoiceOptionTiles({ voiceId, voiceLabel, voiceAliases, optionAlia
  * A stepper as a number control: "set the quantity to 3", "one more", "a bit less". "Up" or "down" without an amount moves by one.
  * The number speaks in the stepper's own units, from `min` to `max`.
  */
-export function VoiceStepper({ voiceId, voiceLabel, voiceAliases, unit, ...props }: StepperProps & VoiceProps & { unit?: string }) {
+export function VoiceStepper({ voiceId, voiceLabel, voiceAliases, unit, ...props }: StepperProps & VoiceProps & { unit?: string | [string, string] }) {
   const ref = useRef<Kit.Stepper>(null);
-  const range: ControlRange = { min: props.min, max: props.max, step: 1, nudge: 1, unit };
+  const range: ControlRange = { min: props.min, max: props.max, step: 1, nudge: 1, unit: typeof unit === 'string' ? unit : unit?.[1] };
   useVoiceControl({ id: voiceId, kind: 'slider', label: voiceLabel ?? props.title, aliases: voiceAliases, range,
     highlight: markedByVoice(ref),
     read: () => stateOf(ref.current, props, ref.current?.value ?? props.value),
     perform: action => { if (action.type === 'set') ref.current?.set(action.value, 'voice'); } });
-  return <Stepper {...props} ref={mergeRefs(ref, props.ref)} />;
+  return <Stepper {...props} unit={unit} ref={mergeRefs(ref, props.ref)} />;
 }
 
 /**
