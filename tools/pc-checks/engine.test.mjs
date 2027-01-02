@@ -2395,7 +2395,7 @@ test('the Headset video probe test sends each clip its own label, logs each clip
   assert.equal(log.match(/Tried foreground-1080: exit 0: Starting service; recording/g).length, 3);
   assert.match(log, /Source of foreground-1080: stand-in source/);
   assert.match(log, /Prompt on the headset: No \(answer given after clips eligible to watch: MR clip, MR short, VR clip\)/);
-  assert.match(log, /File: stand-in\.mp4\n.*On the headset: \/sdcard\/Oculus\/VideoShots\/stand-in\.mp4, left in place/s);
+  assert.match(log, /File: stand-in\.mp4\n.*On the headset: internal storage, Oculus\/VideoShots\/stand-in\.mp4; left in place/s);
   assert.match(log, /Copy in this result: media\/cable-mr-clip-[a-z0-9]+\/stand-in\.mp4/);
   assert.match(log, /Playback: decoded/);
   assert.doesNotMatch(log, /Room in MR|one view/);
@@ -2411,6 +2411,8 @@ test('a failure after the clips, when the wearer\'s question cannot be shown, ke
   assert.equal(asked.length, 1);
   assert.equal(log.match(/Tried foreground-1080: exit 0: Starting service; recording/g).length, 3, 'each clip was written when it ended');
   assert.match(log, /The question could not be shown/);
+  assert.match(log, /Cable closing: the test stopped \(The question could not be shown\.\)\n\s+MR clip: copied and decoded/);
+  assert.match(log, /VR clip: copied and decoded/);
 });
 
 test('a clip whose call failed is named as not measured, and the wearer\'s answer covers only the clips that were recorded', async t => {
@@ -2422,7 +2424,9 @@ test('a clip whose call failed is named as not measured, and the wearer\'s answe
   const log = fs.readFileSync(file, 'utf8');
   assert.match(log, /Cable MR short:\n\s+Probe: POST .* answered 409: The link ended\./);
   assert.match(log, /MR short: not measured/);
-  assert.match(log, /Prompt on the headset: Yes \(answer given after clips eligible to watch: MR clip, VR clip\); no answer for: MR short/);
+  assert.equal(VIDEO_CALLS.length, 2, 'a failed call leaves the recorder unresolved, so no later clip is started');
+  assert.match(log, /VR clip: not measured \(Not started: the MR short left the headset's recorder unresolved\)/);
+  assert.match(log, /Prompt on the headset: Yes \(answer given after clips eligible to watch: MR clip\); no answer for: MR short, VR clip/);
 });
 
 test('an answer that is neither Yes nor No is kept as Unobserved, never as No', async t => {
@@ -2431,7 +2435,7 @@ test('an answer that is neither Yes nor No is kept as Unobserved, never as No', 
   const panel = await questPanel(t, { launch: 'immediate', check: 'hvideo', part: 'cable', seconds: 1, states: [switchable] });
   const [file] = await panel.run({ instruction: () => {}, answer: async () => 'Could not tell', reading: () => {} });
   const log = fs.readFileSync(file, 'utf8');
-  assert.match(log, /Prompt on the headset: Unobserved; no answer for: MR clip, MR short, VR clip/);
+  assert.match(log, /Prompt on the headset: Unobserved \(the wearer gave no Yes or No\)/);
 });
 
 test('the Wi-Fi test runs its own lane, sends each clip over Wi-Fi and logs it under Wi-Fi', async t => {

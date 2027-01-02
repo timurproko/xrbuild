@@ -37,6 +37,8 @@ export interface ProbedFile { /** A PNG of a frame of the clip, made by the ship
 export interface VideoProbe {
   /** Why nothing was recorded, or what went wrong, when something did. */
   fault?: string;
+  /** Ownership or the recorder's state could not be settled, so nothing more may be started on this headset. */
+  unresolved?: boolean;
   attempts: ProbeAttempt[]; untried: string[]; used: string | null; source: string | null;
   startMs: number | null;
   recordedMs: number | null; endedBy: 'stop' | 'itself' | 'lost' | 'aborted' | null; stopAnswer: string | null; stopMs: number | null;
@@ -107,43 +109,61 @@ export async function probeVideo(o: ProbeOptions): Promise<VideoProbe> {
   if (idle !== false) return { ...probe, fault: idle === null ? 'The headset did not say whether it was recording; nothing was started or stopped' : 'The headset was already recording; nothing was started or stopped' };
   probe.focus.before = await focus();
   const known = new Set(before);
-  const fresh = async () => (await list() ?? []).filter(name => !known.has(name));
-  if ((await fresh()).length) return { ...probe, fault: 'A video file appeared before the probe started, so another capture may be running; nothing was started or stopped' };
+  // null: the folder could not be listed, so nothing can be said of who made a file.
+  const fresh = async () => { const now = await list(); return now && now.filter(name => !known.has(name)); };
+  const first = await fresh();
+  if (first === null) return { ...probe, fault: 'The headset did not list its video folder; nothing was started or stopped' };
+  if (first.length) return { ...probe, fault: 'A video file appeared before the probe started, so another capture may be running; nothing was started or stopped' };
 
-  // Stop is sent only for a recording this probe started and then saw recording; its clip is the first new file after that.
-  let seen = false, clipName: string | null = null;
+  // Stop and copy need positive ownership: a definite start reply, a recording seen, and exactly one new file. The recorder's flag is global and proves none of them.
+  let seen = false, clipName: string | null = null, uncertain: string | null = null;
   const names = new Set<string>();
-  const claim = async () => { for (const name of (await fresh()).sort()) { names.add(name); clipName ??= name; } };
+  const claim = async () => {
+    const found = await fresh();
+    if (found === null) { uncertain ??= 'The headset could not list its video folder, so the clip cannot be tied to this recording'; return; }
+    for (const name of found.sort()) { names.add(name); clipName ??= name; }
+    if (names.size > 1) uncertain ??= 'More than one new video file appeared, so none can be tied to this recording';
+  };
+  const unresolved = (stopSent = false) => { probe.unresolved = true; probe.fault = `${uncertain}; ${stopSent ? '' : 'no Stop was sent and '}none was copied`; probe.ambiguous = [...names]; clipName = null; };
   for (const [index, candidate] of candidates.entries()) {
     if (aborted()) break;
     const asked = now(), reply = await shell(candidate.start);
-    // A start that timed out or died may still have begun recording, so it is waited on like an accepted one; only a clear refusal moves on to the next command.
-    const accepted = reply.transportFailure !== undefined || reply.code === 0 && !REFUSED.test(reply.stdout + reply.stderr);
     const attempt: ProbeAttempt = { id: candidate.id, source: candidate.source, answer: brief(reply, o.serial), started: false };
     probe.attempts.push(attempt); probe.untried = candidates.slice(index + 1).map(next => next.id);
-    if (!accepted) continue;
-    while (!seen && now() - asked < confirmMs && !aborted()) {
-      if (await recording() === true) seen = true; else await sleep(poll);
+    // A start that timed out or died may have begun a recording that cannot be told from another capture: nothing more is sent. Only a clear refusal moves on.
+    if (reply.transportFailure !== undefined) {
+      attempt.answer += '; the reply never arrived, so admission is unresolved';
+      if (!aborted()) await recording();
+      probe.fault = 'A start command got no reply, so the headset may be recording; nothing was stopped, copied or started'; probe.unresolved = true;
+      return probe;
+    }
+    if (reply.code !== 0 || REFUSED.test(reply.stdout + reply.stderr)) continue;
+    // After the test ends only two reads are made, to learn whether the accepted start is recording.
+    let late = 0;
+    while (!seen && now() - asked < confirmMs && (!aborted() || late++ < 2)) {
+      if (await recording() === true) seen = true; else if (!aborted()) await sleep(poll);
     }
     if (!seen) {
       // It may still be starting, so nothing is stopped and no other command is tried on top of it.
       attempt.answer += `; no recording seen after ${Math.round(confirmMs / 1000)} s, so no Stop was sent`;
-      probe.fault = 'A start was accepted but no recording was seen; no Stop was sent and nothing else was started';
+      probe.fault = 'A start was accepted but no recording was seen; no Stop was sent and nothing else was started'; probe.unresolved = true;
       break;
     }
-    await claim();
+    if (!aborted()) await claim();
     attempt.started = true;
     Object.assign(probe, { used: candidate.id, source: candidate.source, startMs: now() - asked });
     break;
   }
   if (!seen) { probe.fault ??= aborted() ? 'The test ended before a recording began' : 'No start command made the headset record'; return probe; }
 
+  if (uncertain) { unresolved(); return probe; }
   const begun = now();
   let unreadable = 0;
-  probe.focus.during = await focus();
+  if (!aborted()) probe.focus.during = await focus();
   while (now() - begun < o.afterMs && !aborted() && !probe.endedBy) {
     await sleep(poll);
     await claim();
+    if (uncertain) { unresolved(); return probe; }
     const state = await recording();
     if (state === null) { if (++unreadable >= 3) probe.endedBy = 'lost'; continue; }
     unreadable = 0;
@@ -161,25 +181,28 @@ export async function probeVideo(o: ProbeOptions): Promise<VideoProbe> {
   if (aborted()) {
     probe.endedBy = 'aborted'; finalized = false;
     const idleNow = await recording() === false;
+    probe.unresolved = !idleNow;
     probe.fault = `The test ended during the recording; ${idleNow ? 'its recording was stopped' : 'the recorder was not confirmed stopped'} and the clip is left on the headset`;
   }
-  else if (probe.endedBy === 'lost') { probe.fault = 'The recorder could not be read during the recording; it was not stopped and the clip is left on the headset'; finalized = false; }
+  else if (probe.endedBy === 'lost') { probe.unresolved = true; probe.fault = 'The recorder could not be read during the recording; it was not stopped and the clip is left on the headset'; finalized = false; }
   else {
     // A clip is finished once its file has held one size for two readings and the recorder reads idle.
     const until = now() + settleMs; let last = -1, steady = false;
     while (now() < until && !aborted() && !steady) {
       await sleep(poll); await claim();
+      if (uncertain) break;
       const size = clipName ? await sizeOf(clipName) : 0;
       steady = size > 0 && size === last; last = size;
     }
     probe.stopMs = now() - stopped;
-    probe.focus.after = await focus();
+    if (!aborted()) probe.focus.after = await focus();
     const after = await recording();
-    if (after === true) probe.fault = 'The headset kept recording after Stop';
+    if (after === true) { probe.fault = 'The headset kept recording after Stop'; probe.unresolved = true; }
     finalized = finalized && steady && after === false && !aborted();
     if (!finalized && !probe.fault) probe.fault = 'The clip was not confirmed finished, so it was not copied';
   }
-  if (names.size > 1) { probe.fault ??= 'More than one new video file appeared, so none can be tied to this recording; none was copied'; probe.ambiguous = [...names]; clipName = null; }
+  if (!aborted() && !uncertain) await claim();
+  if (uncertain) { const fault = probe.fault; unresolved(true); if (fault) probe.fault = `${fault}; ${probe.fault}`; }
   if (!clipName && !probe.fault) probe.fault = 'The headset recorded but left no video file';
   if (clipName) {
     const entry: ProbedFile = { name: clipName, bytes: await sizeOf(clipName), pulled: false };
@@ -198,7 +221,7 @@ export async function probeVideo(o: ProbeOptions): Promise<VideoProbe> {
     }
   }
   // Anything else that appeared meanwhile is no proof of ownership: it is named and left alone.
-  probe.ambiguous = [...new Set([...probe.ambiguous, ...(await fresh()).filter(name => name !== clipName)])];
+  if (!aborted()) probe.ambiguous = [...new Set([...probe.ambiguous, ...((await fresh()) ?? []).filter(name => name !== clipName)])];
   return probe;
 }
 

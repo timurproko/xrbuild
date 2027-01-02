@@ -16,6 +16,9 @@ export class StandInCapture {
   stopRefused = false;
   /** The start is accepted and the recording begins, but the reply never arrives: adb timed out. */
   startTimesOut = false;
+  /** The Nth folder listing (1 is the first) fails, as a dropped link would. */
+  listFailsAt: number | null = null;
+  private listings = 0;
   /** A second capture's file appears beside the clip once recording starts. */
   startAddsFile = false;
   pullFails = false;
@@ -62,7 +65,7 @@ export class StandInCapture {
     if (program === 'getprop' && flags[0] === 'ro.product.model') return ok(`${this.model}\r\n`);
     if (program === 'getprop' && flags[0] === 'ro.build.display.id') return ok('TQ3A.230901.001\r\n');
     if (program === 'getprop') return this.unreadable ? fail('getprop failed') : ok(`${this.propertyText ?? (this.recording ? 1 : 0)}\r\n`);
-    if (program === 'ls') return ok([...this.files.keys()].join('\r\n') + '\r\n');
+    if (program === 'ls') return this.listFailsAt === ++this.listings ? fail('ls: transport error') : ok([...this.files.keys()].join('\r\n') + '\r\n');
     if (program === 'stat') {
       const name = flags.at(-1)!.replaceAll("'", '').replace(`${VIDEO_FOLDER}/`, ''), file = this.files.get(name);
       if (!file) return fail('stat: No such file');

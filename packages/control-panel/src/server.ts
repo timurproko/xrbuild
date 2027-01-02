@@ -429,7 +429,7 @@ export function createServer(opts: ServerOptions = {}): PanelServer {
     }}, opts.legacyDiagnosticsDir),
     appRun: () => { const s = panel.runner.state(); return { phase: s.phase, platform: s.platform, paused: !!s.paused, startedMs: s.startedMs, headset: s.headset ? { enterBlocked: !!s.headset.enterBlocked, frameReady: !!s.headset.frameReady } : null, status: { pageFps: (s.status as { pageFps?: number | null } | null)?.pageFps ?? null } }; },
     busy: () => panel.runner.busy || debugSession.status().owned, available: () => debugTools.available(),
-    hold: browser => panel.acquireTestCapture(browser), settle: () => panel.settleVideoProbe(), requester: requestingProgram,
+    hold: browser => panel.acquireTestCapture(browser), settle: signal => panel.settleVideoProbe(signal), requester: requestingProgram,
     // A test's installs run from its Prerequisites before Play, through the same Headset setup rows and XR Build Dev
     // install as the Build and Headset tabs, with the license acceptance given on each row.
     // What a test needs built is read where GET /api/host, the checks' bench:hands and the Hands page read it.

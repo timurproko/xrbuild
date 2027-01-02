@@ -2,6 +2,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { classify, observed, probeLines, videoResults, videoFaults, videoGaps, videoWorstS, VIDEO_PARTS } from './headset-video-check.mjs';
+import { diagnosticText } from './diagnostics.mjs';
 import { partsFor } from './parts.mjs';
 import { CHECKS } from './engine.mjs';
 
@@ -36,7 +37,9 @@ test('the log gives each attempt its own source and answer, and names what was n
 
 test('the log says the original stays on the headset and decides neither an eye nor the room', () => {
   const lines = probeLines('MR clip', probe({ files: [file({ clip: item({ stereo: 'left-right' }) })] })).join('\n');
-  assert.match(lines, /File: Video-1\.mp4\n.*On the headset: \/sdcard\/Oculus\/VideoShots\/Video-1\.mp4, left in place; remove it by hand if unwanted/s);
+  assert.match(lines, /File: Video-1\.mp4\n.*On the headset: internal storage, Oculus\/VideoShots\/Video-1\.mp4; left in place, remove it by hand if unwanted/s);
+  // The saved log's own path filter must keep every line that names a file.
+  for (const line of probeLines('MR clip', { ...probe(), folder: 'media/c-1' })) assert.equal(diagnosticText(line), line);
   assert.match(lines, /Stereo tag: left-right/);
   assert.match(lines, /Eyes and room: not decided by the test; look at the kept frame/);
   assert.doesNotMatch(lines, /removed|one view|both eyes|room: likely/i);
@@ -45,7 +48,7 @@ test('the log says the original stays on the headset and decides neither an eye 
 test('playback is decoded, failed or unverified, and a header alone is never called playing', () => {
   assert.match(probeLines('c', probe()).join('\n'), /Playback: decoded/);
   assert.match(probeLines('c', probe({ files: [file({ clip: { playback: 'failed', problem: 'Invalid data' } })] })).join('\n'), /Playback: failed, Invalid data/);
-  assert.match(probeLines('c', probe({ files: [file({ clip: { playback: 'unverified' } })] })).join('\n'), /Playback: unverified \(no FFmpeg beside the display host\)/);
+  assert.match(probeLines('c', probe({ files: [file({ clip: { playback: 'unverified', problem: 'no FFmpeg or FFprobe beside the display host' } })] })).join('\n'), /Playback: unverified, no FFmpeg or FFprobe beside the display host/);
   assert.match(probeLines('c', probe({ files: [file({ frame: undefined, frameProblem: 'FFmpeg decoded the clip but saved no frame' })] })).join('\n'), /Frame: FFmpeg decoded the clip but saved no frame/);
 });
 
@@ -76,15 +79,24 @@ test('a refusal or missing footage is reported as a gap and never as recorded, a
   assert.doesNotMatch(videoResults([refused]).join('\n'), /MR clip: recorded/);
 });
 
+test('a skipped lane still names its three planned clips, and only a measured clip is called copied and decoded', () => {
+  const skipped = videoResults([{ name: 'Wi-Fi · XR Build Dev', part: 'wifi', skipped: 'No Quest answered over Wi-Fi.' }]).join('\n');
+  for (const label of ['MR clip', 'MR short', 'VR clip']) assert.match(skipped, new RegExp(`${label}: not measured \\(the lane was skipped`));
+  const text = videoResults([row(three(probe({ files: [file({ clip: { playback: 'unverified', problem: 'FFmpeg did not finish (cancelled, timed out or could not start)' } })] })))]).join('\n');
+  assert.match(text, /MR clip: not measured \(playback unverified\)/);
+  assert.match(text, /MR short: copied and decoded, started by foreground-1080/);
+  assert.doesNotMatch(text, /Each clip is copied/);
+});
+
 test('only a clip that was recorded and decoded with a frame counts as observed, and the prompt names just those clips', () => {
   assert.equal(observed(probe()), true);
-  for (const bad of [probe({ files: [] }), probe({ files: [file({ frame: undefined })] }), probe({ files: [file({ clip: { playback: 'unverified' } })] }), { error: 'x', files: [] }]) assert.equal(!!observed(bad), false);
+  for (const bad of [probe({ files: [file({ problem: 'the copy is 5 bytes, the headset file is 9' })] }), probe({ files: [file({ pulled: false })] }), probe({ files: [] }), probe({ files: [file({ frame: undefined })] }), probe({ files: [file({ clip: { playback: 'unverified' } })] }), { error: 'x', files: [] }]) assert.equal(!!observed(bad), false);
   const asked = row(three(probe()));
   asked.phases[0].reading.prompt = { answer: 'No', seen: ['MR clip', 'VR clip'], unseen: ['MR short'] };
   assert.match(videoResults([asked]).join('\n'), /Prompt on the headset: No \(answer given after clips eligible to watch: MR clip, VR clip\); no answer for: MR short; the focus lines show only package names and cannot rule out a brief prompt/);
   const none = row(three(probe({ files: [] })));
-  none.phases[0].reading.prompt = { answer: 'Unobserved', seen: [], unseen: ['MR clip', 'MR short', 'VR clip'] };
-  assert.match(videoResults([none]).join('\n'), /Prompt on the headset: Unobserved; no answer for: MR clip, MR short, VR clip/);
-  assert.match(videoResults([row(three(probe()))]).join('\n'), /Prompt on the headset: Unobserved \(no clip was recorded and decoded\)/);
+  none.phases[0].reading.prompt = { answer: 'Unobserved', asked: false, seen: [], unseen: ['MR clip', 'MR short', 'VR clip'] };
+  assert.match(videoResults([none]).join('\n'), /Prompt on the headset: Not asked \(no clip was copied, decoded and framed\)/);
+  assert.match(videoResults([row(three(probe()))]).join('\n'), /Prompt on the headset: Not reached \(the test ended before the question\)/);
   assert.match(videoResults([asked]).join('\n'), /Not exercised: a cable pulled mid-recording, a Wi-Fi drop, the recording cap/);
 });

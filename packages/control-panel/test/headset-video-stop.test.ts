@@ -115,10 +115,14 @@ test('settling before the result closes ends a running probe and waits for its S
     try {
       const running = panel.withTestCapture(() => panel.screenshotService.probeHeadsetVideo(ask(panel)));
       while (!recordingSeen(quest)) await new Promise(resolve => setTimeout(resolve, 20));
-      await panel.settleVideoProbe();
+      const settled = await panel.settleVideoProbe(new AbortController().signal);
       assert.equal(quest.recording, false, 'the recording was stopped before settle returned');
       assert.equal((await running).endedBy, 'aborted');
-      await panel.settleVideoProbe();
+      assert.equal(settled.unconfirmed, false);
+      assert.match(settled.lines.join('\n'), /its recording was stopped/);
+      assert.match(settled.lines.join('\n'), /Video probe Stop: exit 0/);
+      assert.match(settled.lines.join('\n'), /Video probe file left on the Quest: Video-2027-01-02-01\.mp4 in Oculus\/VideoShots on internal storage/);
+      assert.deepEqual((await panel.settleVideoProbe(new AbortController().signal)).lines, []);
     } finally { release(); }
   });
 });

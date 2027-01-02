@@ -86,6 +86,7 @@ import { readUserPluginConfigState } from './plugin-config.ts';
 import { inspectFragments } from './mp4.ts';
 import { screenshotRoutes } from './features/screenshots/routes.ts';
 import { runVideoProbe } from './headset-video-route.ts';
+import type { VideoProbe } from './headset-video-probe.ts';
 import { UpdateFeature } from './features/update/service.ts';
 import type { UpdateRoutePort } from './features/update/contracts.ts';
 import { packagingProjectRoute } from './features/packaging/project-routes.ts';
@@ -3111,6 +3112,8 @@ export class Panel {
   /** Gives a Debug test a fresh private folder in its own result for media; set by the server, which owns the archive. */
   debugMedia: ((label: string) => Promise<string>) | null = null;
   private videoProbe: { ended: AbortController; done: Promise<unknown> } | null = null;
+  /** What a probe the test ended had done, for the saved log, since its request was given up before it could answer. */
+  private videoNotes: { lines: string[]; unconfirmed: boolean }[] = [];
   /**
    * The Quest video probe belongs to the Debug test that asked: it needs that test's lease, runs one at a time on that run's
    * own headset link, and ends (stopping its own recording, leaving its clip on the headset) when the request, the test or
@@ -3126,10 +3129,21 @@ export class Panel {
       tools: async () => { const host = await resolvedHostFreshness(this.repo, this.workspace); return host.exists ? path.dirname(host.exe) : null; }, signal: ended.signal }, body)
       .finally(() => { clearInterval(watch); this.videoProbe = null; });
     this.videoProbe = { ended, done };
+    done.then(result => { if (ended.signal.aborted) this.videoNotes.push(videoNote(result)); },
+      error => { if (ended.signal.aborted) this.videoNotes.push({ lines: [`Video probe: failed, ${(error as Error).message}`], unconfirmed: true }); });
     return done;
   }
   /** Ends a running video probe and waits until its own recording is stopped, so no clip is written after the test's result closes. */
-  async settleVideoProbe() { const probe = this.videoProbe; if (!probe) return; probe.ended.abort(); await probe.done.catch(() => undefined); }
+  async settleVideoProbe(signal: AbortSignal): Promise<{ lines: string[]; unconfirmed: boolean }> {
+    const probe = this.videoProbe;
+    if (probe) {
+      probe.ended.abort();
+      const late = new Promise<'late'>(resolve => signal.aborted ? resolve('late') : signal.addEventListener('abort', () => resolve('late'), { once: true }));
+      if (await Promise.race([probe.done.then(() => 'done' as const, () => 'done' as const), late]) === 'late') return { lines: ['Video probe: cleanup not confirmed before the time limit; its recording may still be running'], unconfirmed: true };
+    }
+    const notes = this.videoNotes.splice(0);
+    return { lines: notes.flatMap(note => note.lines), unconfirmed: notes.some(note => note.unconfirmed) };
+  }
   get screenshotService(): ScreenshotService {
     return this.screenshotFeature ??= new ScreenshotService({
       workspace: this.workspace,
@@ -3298,4 +3312,11 @@ export class Panel {
     this.retainedServices.clear();
     if (discoveryFailure) throw discoveryFailure;
   }
+}
+
+/** The saved log's lines for a probe the test ended: whether its recording was confirmed stopped and which clip is left on the Quest. */
+function videoNote(result: VideoProbe): { lines: string[]; unconfirmed: boolean } {
+  const lines = [`Video probe: ${result.fault ?? 'ended with its test'}`, `Video probe Stop: ${result.stopAnswer ?? 'not sent'}`, `Video probe recorder, last read: ${result.recorder ?? 'unread'}`];
+  for (const file of [...result.files.map(item => item.name), ...result.ambiguous]) lines.push(`Video probe file left on the Quest: ${file} in Oculus/VideoShots on internal storage`);
+  return { lines, unconfirmed: result.unresolved === true };
 }

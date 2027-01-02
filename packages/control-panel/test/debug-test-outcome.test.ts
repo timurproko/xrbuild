@@ -43,7 +43,7 @@ async function debugTests(t: TestContext, check: Check, options: { playMs?: numb
     const elapsed = publishedAt - started;
     return { saved, elapsed, report: JSON.parse((await archive.file(id,'report',true,true)).text!), archive };
   };
-  return Object.assign(finish, { post });
+  return Object.assign(finish, { post, base, archive });
 }
 
 // The ask (XR2-1204): Desktop > Recorder photo and Hands fails, rather than reading incomplete, when a photo or Hands take it
@@ -287,4 +287,55 @@ test('Video reads each settled clip and reports transient readback separately fr
     assert.deepEqual([...downloaded],['clip-2','clip-3','clip-4']);
     assert.equal(kept.get('clip-3')?.reason,'Size changed');
   }
+});
+
+// A video probe the test started is ended before the result closes, and what it did reaches the saved log itself: the engine's
+// own request is rejected on Stop, so the log would otherwise say only Stopped.
+const probeBody = { ...selection, check:'eyes', part:'cable', platform:'headset', app:'bundled:ui-kit' };
+const hangingCheck: Check = async (run, io) => {
+  io.part(run.part);
+  io.createLog(path.join(run.out, 'pc-check-eyes-2027-01-01-120000.txt')).record('Cable MR clip: started');
+  await new Promise((_, reject) => io.signal.addEventListener('abort', () => reject(new Error('The check stopped.')), { once: true }));
+  return [];
+};
+async function stopped(finish: Awaited<ReturnType<typeof debugTests>>) {
+  const start = await finish.post('/start', probeBody), { id } = await start.json() as CheckRun;
+  await wait(200);
+  await finish.post('/stop', { run: id });
+  let saved: CheckRun | undefined;
+  for (const deadline = Date.now() + 20_000; !saved; await wait(20)) {
+    const state = await (await fetch(finish.base)).json() as TestState;
+    saved = state.active ? undefined : state.history.find(row => row.id === id);
+    if (Date.now() > deadline) assert.fail('the run was not finalized');
+  }
+  return { saved, text: (await finish.archive.output(id)).text };
+}
+
+test('Stop during a video probe saves whether its recording was confirmed stopped and which clip stays on the Quest', async t => {
+  let settled = 0;
+  const finish = await debugTests(t, hangingCheck, { ports: { settle: async () => { settled++; await wait(150); return { lines: ['Video probe: The test ended during the recording; its recording was stopped and the clip is left on the headset', 'Video probe file left on the Quest: Video-1.mp4 in Oculus/VideoShots on internal storage'], unconfirmed: false }; } } });
+  const { saved, text } = await stopped(finish);
+  assert.equal(settled, 1);
+  assert.equal(saved.outcome, 'stopped');
+  assert.match(text, /Video probe: The test ended during the recording; its recording was stopped/);
+  assert.match(text, /Video probe file left on the Quest: Video-1\.mp4 in Oculus\/VideoShots on internal storage/);
+});
+
+test('a probe whose recording was not confirmed stopped is named in the saved log, and a recorded run reads incomplete', async t => {
+  const finish = await debugTests(t, async (run, io) => { io.part(run.part); io.createLog(path.join(run.out, 'pc-check-eyes-2027-01-01-120000.txt')).record('Cable MR clip: done'); io.measurements({ phases:[] }); return []; },
+    { ports: { settle: async () => ({ lines: ['Video probe: the recorder was not confirmed stopped'], unconfirmed: true }) } });
+  const { saved, report } = await finish(probeBody);
+  assert.equal(saved.outcome, 'incomplete');
+  assert.match(report.reason, /not confirmed stopped/);
+  assert.match((await finish.archive.output(saved.id)).text, /Video probe: the recorder was not confirmed stopped/);
+});
+
+test('a probe that cannot finish its cleanup does not hold Results past the Play deadline, and the log says so', async t => {
+  const playMs = 4500;
+  const finish = await debugTests(t, hangingCheck, { playMs, ports: { settle: () => new Promise(() => {}) } });
+  const started = performance.now();
+  const { saved, text } = await stopped(finish);
+  assert.ok(performance.now() - started <= playMs + 1500, `saved after ${(performance.now() - started).toFixed(0)} ms`);
+  assert.match(text, /Video probe: cleanup not confirmed before the time limit; its recording may still be running/);
+  assert.notEqual(saved.outcome, 'recorded');
 });

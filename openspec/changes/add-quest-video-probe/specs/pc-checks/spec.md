@@ -13,8 +13,8 @@ Debug Tests SHALL offer Headset video probe tests for Cable and Wi-Fi that ask M
 - **THEN** it tries a fixed list of start commands in order and the log gives each tried command's source and the Quest's bounded, sanitized answer, and names the commands not tried
 
 #### Scenario: Ownership that cannot be told is refused
-- **WHEN** a start command's reply is uncertain (timed out), a second new video file appears, or another recording was already on
-- **THEN** the probe sends no further start or Stop, copies no clip, leaves every file alone and names each one
+- **WHEN** a start command's reply never arrives, a second new video file appears, the video folder cannot be listed before the copy, or another recording was already on
+- **THEN** the probe sends no Stop or further start, copies no clip, leaves every file alone and names each one, and a later clip of the lane is not started
 
 #### Scenario: A busy or unreadable recorder is refused
 - **WHEN** the recorder property does not read 0, cannot be read, or a video file appeared on its own
@@ -34,7 +34,7 @@ Debug Tests SHALL offer Headset video probe tests for Cable and Wi-Fi that ask M
 
 #### Scenario: The test's end ends the probe
 - **WHEN** the test is stopped, its Play deadline passes or its run is replaced during a recording
-- **THEN** the probe stops its own recording, confirms the recorder read 0 or says it could not, leaves the clip on the Quest, and the result is closed only afterwards; no copy or media step continues past the test's signal
+- **THEN** the probe stops only a recording it saw start, confirms the recorder read 0 or says it could not, and leaves the clip on the Quest; that outcome, or that cleanup was not confirmed within the Play deadline's cleanup window, is written to the saved log before the result closes, and no list, copy or media step continues past the test's signal
 
 #### Scenario: A failure of the recording
 - **WHEN** the headset keeps recording after Stop or a clip does not play

@@ -34,14 +34,14 @@ export async function runVideoProbe(port: VideoProbePort, body: unknown): Promis
   const result = await probeVideo({ run: quest.adb, serial, directory, afterMs, ...(port.signal ? { signal: port.signal } : {}) });
   // Playback is what the shipped FFmpeg decodes; a header alone is never credited as playing.
   const copied = result.files.some(file => file.path);
-  const folder = copied ? await port.tools() : null, ffmpeg = folder && path.join(folder, 'ffmpeg.exe'), ffprobe = folder && path.join(folder, 'ffprobe.exe');
+  const folder = copied && !port.signal?.aborted ? await port.tools() : null, ffmpeg = folder && path.join(folder, 'ffmpeg.exe'), ffprobe = folder && path.join(folder, 'ffprobe.exe');
   const tools = !!ffmpeg && !!ffprobe && await exists(ffmpeg) && await exists(ffprobe);
   const signal = port.signal;
   for (const file of result.files) {
     if (!file.path) continue;
-    if (!tools) { file.clip = { playback: 'unverified' }; continue; }
+    if (!tools) { file.clip = { playback: 'unverified', problem: port.signal?.aborted ? 'the test ended before the clip was read' : 'no FFmpeg or FFprobe beside the display host' }; continue; }
     // A tool that did not finish (cancelled, timed out, could not start) leaves the clip unverified, never broken.
-    const read = await probeClip(ffprobe!, file.path, signal), decoded = read === 'unavailable' ? { ok: false, unavailable: true, problem: 'FFprobe did not finish' } : read ? await decodeClip(ffmpeg!, file.path, signal) : { ok: false, problem: 'FFprobe could not read the file' };
+    const read = await probeClip(ffprobe!, file.path, signal), decoded = read === 'unavailable' ? { ok: false, unavailable: true, problem: 'FFprobe did not finish (cancelled, timed out or could not start)' } : read ? await decodeClip(ffmpeg!, file.path, signal) : { ok: false, problem: 'FFprobe could not read the file' };
     file.clip = { ...(read === 'unavailable' ? {} : read), playback: decoded.ok ? 'decoded' : decoded.unavailable ? 'unverified' : 'failed', ...(decoded.ok ? {} : { problem: decoded.problem }) };
     if (!decoded.ok || read === 'unavailable' || !read) continue;
     file.frame = await clipFrame(ffmpeg!, file.path, read.durationMs ? Math.min(1, read.durationMs / 2000) : 0, signal) ?? undefined;

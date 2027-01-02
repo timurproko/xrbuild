@@ -120,19 +120,23 @@ test('more than one new file is never guessed between: nothing is copied and eve
   quest.startAddsFile = true;
   const { result } = await probe(t, quest);
   assert.match(result.fault!, /More than one new video file/);
+  assert.equal(stops(quest), 0, 'two names do not tell which recording is ours, so none is stopped');
+  assert.equal(result.unresolved, true);
   assert.equal(callsOf(quest, 'pull').length, 0);
   assert.equal(result.ambiguous!.length, 2);
   assert.equal(deleted(quest).length, 0);
 });
 
-test('a start whose reply timed out but recorded is waited on like an accepted one: no other candidate is started', async t => {
+test('a start whose reply never arrived is unresolved: no Stop, no copy and no other candidate, even though the recorder reads 1', async t => {
   const quest = new StandInCapture();
   quest.startTimesOut = true;
   const { result } = await probe(t, quest);
   assert.equal(starts(quest), 1, 'no second start command while the first may still be recording');
-  assert.equal(result.used, 'foreground-1080');
-  assert.equal(stops(quest), 1);
-  assert.equal(result.files[0].pulled, true);
+  assert.equal(stops(quest), 0, 'the recorder flag is global, so it does not make the recording ours');
+  assert.equal(callsOf(quest, 'pull').length, 0);
+  assert.equal(result.unresolved, true);
+  assert.match(result.fault!, /got no reply/);
+  assert.equal(quest.recording, true, 'left as it was');
 
   const unseen = new StandInCapture();
   unseen.startTimesOut = true; unseen.silent = true;
@@ -141,6 +145,22 @@ test('a start whose reply timed out but recorded is waited on like an accepted o
   assert.equal(stops(unseen), 0, 'and is not stopped, since no recording was seen');
   assert.equal(callsOf(unseen, 'pull').length, 0);
   assert.ok(none.result.fault);
+});
+
+test('a folder listing that fails while the clip is being tied to the recording leaves it unstopped and uncopied', async t => {
+  const quest = new StandInCapture();
+  quest.listFailsAt = 3;
+  const { result } = await probe(t, quest);
+  assert.match(result.fault!, /could not list its video folder/);
+  assert.equal(stops(quest), 0);
+  assert.equal(callsOf(quest, 'pull').length, 0);
+  assert.equal(result.unresolved, true);
+
+  const late = new StandInCapture();
+  late.listFailsAt = 7;
+  const after = await probe(t, late, { afterMs: 3000 });
+  assert.equal(callsOf(late, 'pull').length, 0, 'a listing that fails before the copy stops the copy');
+  assert.equal(after.result.unresolved, true);
 });
 
 test('a refused Stop and a file that never stops growing are never copied or deleted and are named', async t => {

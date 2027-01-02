@@ -66,7 +66,7 @@ const setupItem = ({ id, label, state, detail, installable, termsUrl, update }: 
 type Ports = { playMs?: number; /** The panel's app run as the Apps page reads it, for the test's status word and dot. */ appRun?(): NonNullable<CheckRun['appRun']>; prerequisites?: PrerequisitePorts;
   /** What a test copies, builds, installs or verifies before Play, as Prerequisites rows; only with `prerequisites`. */ preparation?: PreparationPorts; /** Where a test's builds are read; without it, a test lists none. */ builds?: BuildPorts; core: string; port: number; archive: TestArchive; busy(): boolean; changed(run: string): void; log(text: string): void; available(): Promise<boolean>;
   /** Holds the host for a test; `browser` is where its Browser launches open. */ hold(browser?: string | null): () => void;
-  /** Ends and awaits anything the running test started that still writes to its result, such as a video probe. */ settle?(): Promise<void>;
+  /** Ends and awaits anything the running test started that still writes to its result, such as a video probe. */ settle?(signal: AbortSignal): Promise<{ lines: string[]; unconfirmed: boolean }>;
   /** The program holding the connection from a client port, or null when it cannot be read. */ requester?(clientPort: number): Promise<string | null>;
   /** The panel's Output lines since a time, for the report of a headset run. */ outputLines?(since: number): { at: number; line: string }[];
   /** Ends a capture still recording when the run ends. */ endCaptures?(signal: AbortSignal): Promise<void> };
@@ -283,6 +283,7 @@ export class DebugTests {
     const { archive } = this.ports, observations: unknown[] = [], events: { at: number; stage: string }[] = [];
     // A capture taken from the header while this run is active is part of its report, under the step it happened in.
     this.note = kind => { observations.push({ part: run.current, attempt: run.attempt, question: 'Capture taken', answer: kind }); update('capture'); };
+    let saySaved: ((line: string) => void) | null = null;
     let writes = Promise.resolve(), journalError: unknown, incomplete = false, finalizing = false;
     // What the check found broken in what it tested, each as a short sentence: any one makes the run failed, not incomplete.
     const faults: string[] = [], fault = (text: string | null) => { if (text && !faults.includes(text)) faults.push(text); };
@@ -391,6 +392,7 @@ export class DebugTests {
       createLog: file => {
         fs.writeFileSync(file, '', { flag:'wx', mode:0o600 });
         const record = (line = '') => fs.appendFileSync(file, diagnosticLog(line)+'\n');
+        saySaved = record;
         return { record, say: record, progress: (line, keep) => { if (keep) record(line); }, clearProgress() {}, endProgress() {} };
       },
     };
@@ -426,19 +428,29 @@ export class DebugTests {
     finally {
       this.note = null;
       const settling = play.cleanup;
+      let probeAsked = false, probeSettled = false, probeDoubt = false;
       await until(settling, async () => {
-        const steps = [() => this.ports.endCaptures?.(settling), () => this.preparation?.settle(selection, settling)];
+        // A video probe the test started ends first: its recording is stopped (or named unconfirmed) in the saved log before anything else closes.
+        const endProbe = async () => {
+          probeAsked = true;
+          const ended = await this.ports.settle?.(settling);
+          probeSettled = true;
+          for (const line of ended?.lines ?? []) saySaved?.(line);
+          probeDoubt = ended?.unconfirmed === true;
+        };
+        const steps = [endProbe, () => this.ports.endCaptures?.(settling), () => this.preparation?.settle(selection, settling)];
         for (const step of steps) { settling.throwIfAborted(); await step(); }
       }).catch(error => {
         this.ports.log(`Could not confirm cleanup: ${(error as Error).message}`);
+        if (probeAsked && !probeSettled) { saySaved?.('Video probe: cleanup not confirmed before the time limit; its recording may still be running'); probeDoubt = true; }
         if (run.outcome === 'recorded') { run.outcome = 'incomplete'; ended = 'incomplete'; run.instruction = 'Cleanup could not be confirmed.'; }
       });
+      if (probeDoubt && run.outcome === 'recorded') { run.outcome = 'incomplete'; ended = 'incomplete'; run.instruction = 'The Quest recording was not confirmed stopped.'; }
       // The dots stay in the saved run, so its result screen draws the row where the run ended.
       run.prompt = null; run.wait = undefined; update(run.outcome); finalizing = true; await until(play.save, () => writes);
       if (journalError) throw journalError;
       // A failed run keeps its reason and the panel's Output lines, so the report alone says why a headset check gave up.
       const output = this.ports.outputLines?.(run.start) ?? [];
-      await until(play.save, async () => { await this.ports.settle?.(); });
       await until(play.save, () => archive.finish({...run,status:'Done'}, observations, events, { ...(run.outcome === 'recorded' ? {} : { reason: run.instruction.replace(/[A-Za-z]:[\\/][^\s'"]*/g, '[path]') }), ...(output.length ? { output } : {}) }, play.save));
     }
   }
