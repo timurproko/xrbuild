@@ -3,6 +3,9 @@ import fs from 'node:fs/promises';
 import { throwIfJobCancelled, type JobContext } from './jobs.ts';
 import type { RepoOutcome, UpdateResult } from './update.ts';
 
+/** A pinned native library could not be made ready; every native build needs it, so none should repeat the failure. */
+export class SharedNativeFailure extends Error {}
+
 export type BuildScope = 'core' | 'workspace' | 'all';
 export interface FollowupStep {
   id: 'dependencies' | 'components' | 'core-build' | 'workspace-build';
@@ -29,6 +32,7 @@ export async function finishUpdateWork(repositories: RepoOutcome[], ctx: JobCont
   const work = deps.retryWorkspace || repositories.some(repo => repo.pending);
   const steps: FollowupStep[] = [], rebuilt: string[] = [];
   let coreDependencies: UpdateResult['coreDependencies'] = 'unchanged';
+  let sharedFailure = false;
   const ready = (scope: BuildScope) => deps.outputsReady(scope).catch(() => { throwIfJobCancelled(ctx); return false; });
   const step = async (id: FollowupStep['id'], label: string, allowed: boolean, reason: string, scope: BuildScope | null, action: () => Promise<void>) => {
     throwIfJobCancelled(ctx);
@@ -42,6 +46,7 @@ export async function finishUpdateWork(repositories: RepoOutcome[], ctx: JobCont
       steps.push({ id, label, state: 'completed' }); return true;
     } catch (error) {
       throwIfJobCancelled(ctx);
+      if (error instanceof SharedNativeFailure) sharedFailure = true;
       const reason = deps.sanitize?.((error as Error).message) ?? (error as Error).message;
       steps.push({ id, label, state: 'failed', reason }); ctx.line(`${label} failed: ${reason}; retry Update.`); return false;
     }
@@ -68,7 +73,7 @@ export async function finishUpdateWork(repositories: RepoOutcome[], ctx: JobCont
       if (core) coreBuildReady = await step('core-build', 'Core host and bundled plugins', coreReady && dependenciesReady,
         !coreReady ? 'core source needs attention' : 'core dependency setup needs attention', 'core',
         async () => { rebuilt.push(...await deps.build('core')); });
-      const canBuildWorkspace = workspaceReady && (!core || coreReady) && dependenciesReady;
+      const canBuildWorkspace = workspaceReady && (!core || coreReady) && dependenciesReady && !sharedFailure;
       if (deps.activateWorkspace && canBuildWorkspace && componentsReady && coreBuildReady && !await ready('workspace')) {
         const recorded = await step('workspace-build', 'Workspace plugins', true, '', null, deps.activateWorkspace);
         if (recorded) {
@@ -78,7 +83,7 @@ export async function finishUpdateWork(repositories: RepoOutcome[], ctx: JobCont
         workspaceBuildReady = false;
       } else {
         workspaceBuildReady = await step('workspace-build', 'Workspace plugins', canBuildWorkspace,
-          !workspaceReady ? 'workspace source needs attention' : 'core source or dependencies need attention',
+          !workspaceReady ? 'workspace source needs attention' : sharedFailure ? 'shared native libraries need attention' : 'core source or dependencies need attention',
           'workspace', async () => { rebuilt.push(...await deps.build('workspace')); });
       }
     }
