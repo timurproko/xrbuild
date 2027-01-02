@@ -10,6 +10,14 @@ import { Completion, GiftModel, GreetingCard, ShippingLabel, type CardStyle, typ
 import { COLORS, FIELDS, GIFTS, GO_WORDS, PACKS, REQUIRED, RIBBONS, SCENES, START_OVER, STEP_NAMES, STEP_SCENES, STYLES, type SceneId } from './spec.ts';
 
 const BOARD_W = 0.56, BOARD_H = 0.36;
+/** The board's rounded outline; the dimmer is drawn a little nearer than the board, so it is scaled down to end with the board's own corners. */
+const dimmerShape = (() => {
+  const w = BOARD_W / 2, h = BOARD_H / 2, r = 0.0135, shape = new THREE.Shape();
+  shape.moveTo(-w + r, -h); shape.lineTo(w - r, -h); shape.quadraticCurveTo(w, -h, w, -h + r); shape.lineTo(w, h - r);
+  shape.quadraticCurveTo(w, h, w - r, h); shape.lineTo(-w + r, h); shape.quadraticCurveTo(-w, h, -w, h - r); shape.lineTo(-w, -h + r);
+  shape.quadraticCurveTo(-w, -h, -w + r, -h);
+  return new THREE.ShapeGeometry(shape);
+})();
 const LEFT = -BOARD_W / 2 + 0.025, RIGHT = BOARD_W / 2 - 0.025;
 const NAV_Y = -BOARD_H / 2 + 0.028, TOP_Y = BOARD_H / 2 - 0.028;
 /** The voice pill hangs from this height, just under the board; the headset keyboard lies under it. */
@@ -312,7 +320,7 @@ function Workshop({ keyboardWhen }: { keyboardWhen?: 'headset' | 'field' }) {
         </>}
       </Slide>
       {G.dialog && <>
-        <mesh position={[0, 0, 0.055]}><planeGeometry args={[BOARD_W + 0.002, BOARD_H + 0.002]} /><meshBasicMaterial color="#0b0d11" transparent opacity={0.55} depthWrite={false} /></mesh>
+        <mesh position={[0, -0.006, 0.055]} scale={0.95}><primitive object={dimmerShape} attach="geometry" /><meshBasicMaterial color="#0b0d11" transparent opacity={0.55} depthWrite={false} /></mesh>
         <VoiceGlassCard voiceId="order" voiceAliases={{ Cancel: controlSpec('order-cancel').aliases!, 'Place order': controlSpec('order-place-order').aliases! }}
           title="Place the order?" text={orderText} actions={['Cancel', 'Place order']} width={0.3} position={[0, 0.005, 0.07]}
           onAction={event => { if ((event.index as number) === 1) update({ dialog: false, step: 5, reached: 5 }); else update({ dialog: false }); if ((event.index as number) === 1) setReady(false); }} />
