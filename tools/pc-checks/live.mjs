@@ -21,7 +21,7 @@ const change = (label, headset, text, setting, value) => ({ ...question(label, t
   display: { question: text, settings: dialogSettings([setting, value]) },
 });
 // Leaning back exposes a dot drawn through the wrong view.
-const onTip = ray => ({ ...question(`${ray[0].toUpperCase()}${ray.slice(1)} ray dot on tip`, `Aim a ${ray} ray at a button and lean back 30 cm. Is the dot on the tip?`),
+const onTip = ray => ({ ...question(`${ray[0].toUpperCase()}${ray.slice(1)} ray dot on tip`, `Aim a ${ray} ray at a button, lean back 30 cm. Dot on tip?`),
   choices: yesNoOther('If the two eyes show different dot positions, neither answer describes the view and the page cannot read that difference.'),
 });
 const rays = (controller, hand) => ({ controllerModels: 'realistic', controllerRay: controller, handRay: hand });
@@ -57,7 +57,7 @@ export const LIVE_STEPS = {
     change('Dot None', dots(false, false), 'Aim at a button. Is the dot gone?', 'Dot Mode', 'None'),
   ],
   input: [
-    question('Controllers only', 'Hold both controllers. Do you see a ray and a model in each hand?'),
+    question('Controllers only', 'Hold both controllers. Do you see a ray and model in each hand?'),
     change('Hands added', { hands: true }, 'Put down the controllers and touch a button. Did it press?', 'Input', 'Hands and Controllers'),
     question('Picked up', 'Pick up both controllers. Are both rays and models back?'),
     change('Controllers removed', { controllers: false }, 'Did the controller rays and models disappear?', 'Input', 'Hands'),

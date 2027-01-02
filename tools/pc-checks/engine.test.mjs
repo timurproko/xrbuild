@@ -2820,7 +2820,7 @@ test('All steps of Realistic models and Live Input starts each of its two steps 
 test('Live Pointer asks whether the dot is on the tip of a hand ray and a controller ray, and flags a dot drawn away from it', async t => {
   const { events, choices, faults, missing, log } = await liveCheck(t, { part: 'pointer', strayDot: true, scenarios: { 'Dot Colour yellow': { missing: true } } });
   const asks = events.filter(line => line.startsWith('ask ')).map(line => line.slice(4));
-  const tip = ray => `Aim a ${ray} ray at a button and lean back 30 cm. Is the dot on the tip?`;
+  const tip = ray => `Aim a ${ray} ray at a button, lean back 30 cm. Dot on tip?`;
   assert.equal(asks[asks.indexOf('Put down the controllers. Do both raised hands have rays?') + 1], tip('hand'));
   assert.equal(asks[asks.indexOf(tip('controller')) - 1], 'Did the controller dot return?');
   for (const ray of ['hand', 'controller']) assert.deepEqual([...choices[tip(ray)]], ['Yes', 'No', 'Other']);
