@@ -12,7 +12,7 @@ import { installShortcutCapture } from '../../shared/shortcut-ui.ts';
 import { pageLoading } from '../shell/page-loading.js';
 import { choiceDependencies, configControlValue, configDisabled, configValue, hasPluginSettings, isAgentsPlugin, managerName, managerType, typeLabel, runtimeSettingShown, settingsFilters, shownConfigFields, type Plugin, type PluginSetting } from '../../shared/models/plugin-model.ts';
 import { pluginConfigDrafts, notifyPluginUi, settingsSaving, SETTINGS_SAVING_DELAY_MS } from './plugin-ui.ts';
-import { isAiStorage, readAgentsWorkspace, setAgentsStorageView, setAgentsTab } from './agents/storage-picker.ts';
+import { isAiStorage, linkAgentsView, readAgentsWorkspace } from './agents/storage-picker.ts';
 import { mergePluginAvailability } from './plugin-availability.ts';
 import { rememberPluginSettings, savedPluginSettings } from './settings-snapshot.ts';
 import { extensionAnswered, extensionGap } from '../../shared/extension-availability.js';
@@ -125,9 +125,7 @@ async function applyAgentsLink() {
   if (!plugin) return;
   const storage = url.searchParams.get('storage');
   if (isAiStorage(storage)) {
-    const workspace = await readAgentsWorkspace();
-    setAgentsStorageView(workspace, plugin.key, storage);
-    setAgentsTab(workspace, plugin.key, 'settings');
+    linkAgentsView(await readAgentsWorkspace(), plugin.key, storage);
   }
   state.managedId = plugin.id;
   localStorage.setItem('panel.managedPlugin', plugin.id);

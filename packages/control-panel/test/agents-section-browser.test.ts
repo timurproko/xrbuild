@@ -1313,9 +1313,10 @@ test('Sign-in and relay poll reads never busy the AI header', options, async t =
     await wait(`window.__calls.length > window.__readsBefore`);
     await sleep(330);
     assert.equal(await evaluate(spinner), false, 'a poll read');
-    await evaluate(`window.__readsBefore=window.__calls.length; document.querySelector('[data-agents-section]').dataset.drawn='first'`);
+    // The AI section stays through a redraw; the plugin's description is made again on each one.
+    await evaluate(`window.__readsBefore=window.__calls.length; window.__described=document.querySelector('.plugin-description'); true`);
     await evaluate(`import('/features/plugins/plugin-manager.ts').then(manager => manager.loadManagedPlugins())`);
-    await wait(`document.querySelector('[data-agents-section]')?.dataset.drawn !== 'first' && window.__calls.length > window.__readsBefore`);
+    await wait(`!!document.querySelector('.plugin-description') && document.querySelector('.plugin-description') !== window.__described && window.__calls.length > window.__readsBefore`);
     await sleep(330);
     assert.equal(await evaluate(spinner), false, 'the card drawn again after a plugin list reload');
     await evaluate('window.__releaseState()');

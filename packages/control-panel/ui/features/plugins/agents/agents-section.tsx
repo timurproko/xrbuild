@@ -13,7 +13,7 @@ import { MODEL_SEARCH } from '../../../shared/model-search.ts';
 import { createRefreshFeedback } from '../../../design-system/enhancers/refresh-feedback.ts';
 import { toast } from '../../../design-system/enhancers/toast.js';
 import { ExtensionGap, extensionGap, watchExtensionGaps } from '../../../shared/extension-availability.js';
-import { agentsStorageView, agentsTab, isAiStorage, knownAgentsWorkspace, readAgentsWorkspace, setAgentsStorageView, setAgentsTab, storagePicker, type AgentsViewTab } from './storage-picker.ts';
+import { agentsLinkRevision, agentsStorageView, agentsTab, isAiStorage, knownAgentsWorkspace, readAgentsWorkspace, setAgentsStorageView, setAgentsTab, storagePicker, type AgentsViewTab } from './storage-picker.ts';
 
 /** What the last answer was, so a view drawn anew (another store, or the page opened again) starts from it, not from blank. */
 const lastState = new Map<string, AgentsState>();
@@ -351,7 +351,7 @@ export function AgentsSection(props: SectionProps) {
     return () => { mounted = false; };
   }, [workspace]);
   // Wait for identity, not for the store's state: the first picker already shows the remembered view.
-  return workspace === undefined ? null : <AgentsStoragePreference key={props.owner} {...props} workspace={workspace} />;
+  return workspace === undefined ? null : <AgentsStoragePreference key={`${props.owner}:${agentsLinkRevision()}`} {...props} workspace={workspace} />;
 }
 
 function AgentsStoragePreference({ workspace, ...props }: SectionProps & { workspace: string | null }) {
