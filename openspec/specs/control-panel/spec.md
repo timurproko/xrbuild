@@ -864,7 +864,7 @@ While an app run started from Apps is starting, running or stopping, the header 
 
 #### Scenario: Switching pages while an app runs
 
-- **WHEN** an app runs and the person opens Hands, Debug, Cameras, Plugins or Settings
+- **WHEN** an app runs and the person opens Hands, Debug, Plugins or Settings
 - **THEN** the header shows the app's status and an enabled Stop, and pressing Stop stops the app
 
 #### Scenario: Debug background run
@@ -1405,7 +1405,7 @@ The only inline maintenance action SHALL be Update, offered when no progress lab
 Each page with the status bar SHALL use its left-hand Jobs, Logs, Debug and available contributed tabs as the only drawer switcher. Each tab SHALL open its view in the full-width drawer above the bar, or collapse it if active. The drawer SHALL resize from its top edge between 160 pixels and 70% of the window, close with Esc or its Hide chevron, and remember its height, tab, open state and tab order. Apps SHALL have no activity column.
 
 #### Scenario: Opening from the status bar
-- **WHEN** the person clicks Logs on Apps, Hands or Cameras
+- **WHEN** the person clicks Logs on Apps, Hands or Debug
 - **THEN** the drawer opens on Logs above the status bar, and clicking Logs again closes it
 - **AND** only the open view is marked active in the status bar, with no active highlight when closed
 
@@ -2083,7 +2083,7 @@ Apps and Hands SHALL use one shared header-rate widget and shared styling. Idle 
 - **THEN** values update in the existing chip nodes without resetting hover or replacing the dock
 
 #### Scenario: Other core page headers
-- **WHEN** Debug, Cameras, Plugins, Settings or Design opens
+- **WHEN** Debug, Plugins, Settings or Design opens
 - **THEN** it retains its current header without adding an fps or Hz dock
 
 ### Requirement: Recover interrupted host builder ownership
@@ -5693,11 +5693,11 @@ A block that needs mocked requests, such as the dependency checklist, setup view
 
 ### Requirement: Product menu loads the other sections out of sight
 
-While the product menu is open, or when one of its items is hovered or focused, the panel SHALL ask the browser to prerender the sections a click would open (Apps, Hands, Cameras and Debug, other than the page in view and sections it switches to in place) with a speculation rule, at most four pages, so a click shows a page that is already drawn. The rule SHALL stay a short time after the menu closes and then be removed.
+While the product menu is open, or when one of its items is hovered or focused, the panel SHALL ask the browser to prerender the sections a click would open (Apps, Hands and Debug, other than the page in view and sections it switches to in place) with a speculation rule, at most four pages, so a click shows a page that is already drawn. The rule SHALL stay a short time after the menu closes and then be removed.
 
 #### Scenario: Menu opened on Apps
 - **WHEN** the product menu opens on Apps
-- **THEN** the browser loads Hands, Cameras and Debug out of sight, never Apps itself, and a click on Hands shows the already drawn page without the Loading card
+- **THEN** the browser loads Hands and Debug out of sight, never Apps itself, and a click on Hands shows the already drawn page without the Loading card
 
 ### Requirement: A page loaded out of sight holds its side effects until shown
 
@@ -5717,7 +5717,7 @@ A panel page the browser loads out of sight SHALL send no write, start no repeat
 
 ### Requirement: Sections loaded ahead stay current and fall back
 
-A write finished in the page in view SHALL load the pages again, except posts the Hands session and the Cameras capture send continuously and log lines, and pages loaded more than 30 seconds ago SHALL load again when the menu opens. Where the browser cannot prerender, or the tab is hidden, a restart is under way or data saver is on, the panel SHALL add no rule and a click SHALL load the section as an ordinary navigation.
+A write finished in the page in view SHALL load the pages again, except posts the Hands session sends continuously and log lines, and pages loaded more than 30 seconds ago SHALL load again when the menu opens. Where the browser cannot prerender, or the tab is hidden, a restart is under way or data saver is on, the panel SHALL add no rule and a click SHALL load the section as an ordinary navigation.
 
 #### Scenario: Write in the page in view
 - **WHEN** a write finishes in the page in view while the menu is open
