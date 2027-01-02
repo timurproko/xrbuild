@@ -38,7 +38,7 @@ type DocumentWithConsole = Document & { xrbConsole?: unknown; xrbStatusBar?: { s
 export interface ConsoleApi {
   element: HTMLElement;
   /** `waiting`: a tab that stands in for one an extension has not mounted yet, shown disabled. */
-  registerTab(tab: { id: string; label: string; waiting?: boolean }): { body: HTMLElement; toolbar: HTMLElement; center: HTMLElement; strip: HTMLElement; show(): void; readonly inBar: boolean; dispose(options?: { replaced?: boolean }): void };
+  registerTab(tab: { id: string; label: string; waiting?: boolean }): { body: HTMLElement; toolbar: HTMLElement; center: HTMLElement; strip: HTMLElement; show(): void; setWaiting(value: boolean): void; readonly inBar: boolean; dispose(options?: { replaced?: boolean }): void };
   jobs: Map<number, ConsoleJob>;
   readonly latestMaintenance: MaintenanceSummary | null;
   jobsReady: Promise<void>; runReady: Promise<void>; activityReady: Promise<void>;
@@ -346,7 +346,7 @@ export function mountConsole(target: Document = document, { barView = null, orig
     const busy = [...jobs.values()].filter(j => ['queued', 'running'].includes(j.state)).length;
     barView?.publishTabs(tabs.map((id): ConsoleTabView => {
       const shown = open && tab === id;
-      return { id, label: labels[id], shown: !hiddenTabs.has(id), selected: shown, current: tab === id, tooltip: `${shown ? 'Hide' : 'Show'} ${labels[id].toLowerCase()}`, disabled: waiting.has(id),
+      return { id, label: labels[id], shown: !hiddenTabs.has(id), selected: shown, current: tab === id, tooltip: waiting.has(id) ? 'Refreshing' : `${shown ? 'Hide' : 'Show'} ${labels[id].toLowerCase()}`, disabled: waiting.has(id),
         ariaLabel: id === 'jobs' ? (busy ? `Jobs (${busy} active)` : 'Jobs') : id === 'log' ? (logAlert ? 'Logs (new errors)' : 'Logs') : undefined,
         busy: id === 'jobs' ? busy : undefined, alert: id === 'log' ? logAlert : undefined };
     }));
@@ -707,6 +707,7 @@ export function mountConsole(target: Document = document, { barView = null, orig
       // A stand-in opens too: a page a restart reloaded keeps the tab the drawer showed instead of falling back to Logs.
       if (preferredTab === id) displayTab(id); else syncItems();
       return { body: panel, toolbar: actions, center, strip, show: () => show(id),
+        setWaiting(value: boolean) { if (value) waiting.add(id); else waiting.delete(id); syncItems(); },
         get inBar() { return !hiddenTabs.has(id); },
         dispose({ replaced = false }: { replaced?: boolean } = {}) {
         if (!contributions.has(id)) return;

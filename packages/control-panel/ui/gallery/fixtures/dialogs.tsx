@@ -2,7 +2,7 @@
 import './memory-storage.ts';
 import { createRoot } from 'react-dom/client';
 import { Button } from '/design-system/components/index.ts';
-import { RunModal } from '/features/debug/run-modal.tsx';
+import { RunModal, type RunResult } from '/features/debug/run-modal.tsx';
 import { installIcons, installTooltips } from '/design-system/design-system.js';
 import { askIn } from '/features/apps/ask-dialog-controller.js';
 import { mountAskDialog } from '/features/apps/ask-dialog.tsx';
@@ -91,83 +91,71 @@ function agentsKey(replace: boolean, hasKeyPage: boolean) {
     submit={async () => ({ ok: true })} onClose={() => {}} />);
 }
 
-function debugTestWaiting() {
-  const root = createRoot(document.body.appendChild(document.createElement('div')));
-  const part = { id: 'hands', name: 'Hands only' }, spec = { title: 'Headset Hands and Controllers', parts: [part] };
-  const run = { part: part.id, current: part.id, canAdvance: true, prompt: null, instruction: 'Put on the headset' };
-  root.render(<RunModal spec={spec} run={run} pending={false} answer={() => {}} />);
+// The Debug Test window, one sample for each kind of screen it shows (docs/pc-checks.md, The test window). Every sample
+// draws the real window with a run as the panel reports it: no headset is used and no answer is saved.
+type Spec = { title: string; parts: { id: string; name: string }[] };
+const steps = (title: string, names: string[]): Spec => ({ title, parts: names.map((name, i) => ({ id: `part-${i}`, name })) });
+const CONNECTION = steps('Quest connection by cable and Wi-Fi', ['Cable: idle, sleep, wake, Play and unplug', 'Wi-Fi: Play on a sleeping Quest', 'Recovery: Cable after Wi-Fi, cable left in']);
+const PACKAGE = steps('Embedded Headset package', ['Open from library', 'Open with Wi-Fi off', 'Still serving after 10 minutes']);
+const LAUNCH = steps('App launch', ['Open app', 'Relaunch app', 'Stop while the app is launching', 'A second press while the app is launching', 'Each connected monitor in turn']);
+type Run = Parameters<typeof RunModal>[0]['run'];
+const idle = { canAdvance: true, prompt: null } as const;
+const question = (text: string, choices = ['Yes', 'No'], other = true, settings?: string) => ({ id: 'observation', question: text, recovery: false, choices, other, settings });
+
+let shown: { root: ReturnType<typeof createRoot>; host: HTMLElement } | undefined;
+function mount(spec: Spec, run: Run, result?: RunResult['outcome'], answer?: (value: string) => void) {
+  // One sample window at a time: an answer that moves to another sample replaces it.
+  if (shown) { shown.root.unmount(); shown.host.remove(); }
+  const host = document.body.appendChild(document.createElement('div')), root = createRoot(host);
+  shown = { root, host };
+  const close = () => root.render(<Button onClick={() => mount(spec, run, result, answer)}>Reopen sample</Button>);
+  root.render(<RunModal spec={spec} run={run} pending={false} answer={value => answer ? answer(value) : close()} result={result ? { outcome: result, close } : undefined} />);
 }
 
-// Quest connection's Cable step while it waits up to 42 s for the Quest to read asleep, or a wait of `seconds` that runs
-// its full time, to watch it reach zero and say what the step does next.
+/** A timed wait of `seconds` that runs its full time, or Quest connection's wait of up to 42 s that can end sooner. */
 function debugTestWait(seconds?: number) {
-  const root = createRoot(document.body.appendChild(document.createElement('div')));
-  const spec = { title: 'Quest connection by cable and Wi-Fi', parts: [{ id: 'cable', name: 'Cable: idle, sleep, wake, Play and unplug' }, { id: 'wifi', name: 'Wi-Fi: Play on a sleeping Quest' }, { id: 'recovery', name: 'Recovery: Cable after Wi-Fi, cable left in' }] };
   const wait = seconds ? { until: Date.now() + seconds * 1000, then: 'Reading the Quest idle.' } : { until: Date.now() + 42000, upTo: true as const, then: 'No Cable yet. Reading the PC.' };
-  const run = { part: 'all', current: 'cable', canAdvance: true, prompt: null, instruction: 'Cable: asleep', displayInstruction: seconds ? 'Cable: settling' : 'Cable: asleep', wait };
-  root.render(<RunModal spec={spec} run={run} pending={false} answer={() => {}} />);
+  mount(CONNECTION, { part: 'all', current: 'part-0', ...idle, instruction: 'Cable: asleep', displayInstruction: seconds ? 'Cable: settling' : 'Cable: asleep', wait, substeps: { count: 12, current: 1, step: { from: 0, count: 5 } } });
 }
 
-// Quest connection's Wi-Fi step on its sleep question, after the setup question it asks when this PC remembers no Quest
-// over Wi-Fi: the second of the step's four substeps.
-function debugTestSubsteps() {
-  const root = createRoot(document.body.appendChild(document.createElement('div')));
-  const spec = { title: 'Quest connection by cable and Wi-Fi', parts: [{ id: 'cable', name: 'Cable: idle, sleep, wake, Play and unplug' }, { id: 'wifi', name: 'Wi-Fi: Play on a sleeping Quest' }, { id: 'recovery', name: 'Recovery: Cable after Wi-Fi, cable left in' }] };
-  const close = () => root.render(<Button onClick={debugTestSubsteps}>Reopen sample</Button>);
-  const instruction = 'Unplug the USB cable, take the headset off and set it down. Do not touch it again until asked. Continue when its screen is dark.';
-  const run = { part: 'all', current: 'wifi', canAdvance: true, instruction, prompt: { id: 'observation', question: instruction, recovery: false, choices: ['Yes', 'No'], other: true }, substeps: { count: 4, current: 1 } };
-  root.render(<RunModal spec={spec} run={run} pending={false} answer={close} />);
-}
-
-// The longest step name of every test, Headset Render variants' eighth step, while it waits for the app's first frame.
+// A step name as long as any test's, Headset Render variants' eighth step, while it waits for the app's first frame.
 function debugTestLongTitle() {
-  const root = createRoot(document.body.appendChild(document.createElement('div')));
   const names = ['Defaults', 'Anti-aliasing On', 'Anti-aliasing Off', 'Render scale 150%', 'Foveation 0 at startup, then 1 and 0 while running', 'Foveation 1', 'Foveation 0, then 1 · Anti-aliasing Off', 'Foveation 0, then 1 · Anti-aliasing On, layer without depth', 'Anti-aliasing and Render scale while running'];
-  const spec = { title: 'Headset Render variants', parts: names.map((name, i) => ({ id: `part-${i}`, name })) };
-  const run = { part: 'all', current: 'part-7', canAdvance: true, prompt: null, instruction: 'The app is open on the headset but has not drawn an immersive frame yet. Put on the headset and wait for it to track you.' };
-  root.render(<RunModal spec={spec} run={run} pending={false} answer={() => {}} />);
+  mount(steps('Headset Render variants', names), { part: 'all', current: 'part-7', ...idle, instruction: 'The app is open on the headset but has not drawn an immersive frame yet. Put on the headset and wait for it to track you.' });
 }
 
-// App launch's last step on Browser while it moves the app from monitor to monitor.
-function debugTestAppLaunch() {
-  const root = createRoot(document.body.appendChild(document.createElement('div')));
-  const names = ['Open app', 'Relaunch app', 'Stop while the app is launching', 'A second press while the app is launching', 'Each connected monitor in turn'];
-  const spec = { title: 'App launch', parts: names.map((name, i) => ({ id: `part-${i}`, name })) };
-  const run = { part: 'all', current: 'part-4', canAdvance: true, prompt: null, instruction: 'Moving the app to monitor 2 of 2.' };
-  root.render(<RunModal spec={spec} run={run} pending={false} answer={() => {}} />);
-}
-
-function debugTest(initiallyBlocked: boolean) {
-  const root = createRoot(document.body.appendChild(document.createElement('div')));
-  const part = { id: 'library', name: 'Open from library' }, spec = { title: 'Embedded Headset package', parts: [part] };
-  const close = () => root.render(<Button onClick={() => open(initiallyBlocked)}>Reopen sample</Button>);
-  const open = (blocked: boolean) => {
-    const instruction = blocked ? 'Connect one Quest by USB and allow debugging.' : 'First launch: is the app immersive with hands?';
-    const prompt = { id: blocked ? 'preparation' : 'observation', question: instruction, recovery: blocked, choices: blocked ? ['Try again','Save failure'] : ['Yes','No'], other: !blocked };
-    // The observation is this step's one substep, so it shows no dots.
-    const run = { part: part.id, current: blocked ? null : part.id, instruction, prompt, ...(blocked ? {} : { substeps: { count: 1, current: 0 } }) };
-    root.render(<RunModal spec={spec} run={run} pending={false} answer={value => blocked && value === 'Try again' ? open(false) : close()} />);
-  };
-  open(initiallyBlocked);
-}
-
-function debugTestLayout(status: string) {
-  const root = createRoot(document.body.appendChild(document.createElement('div')));
-  const render = status === 'render-scale', pointer = status === 'pointer';
-  const part = render ? { id:'live', name:'Anti-aliasing and Render scale while running' } : pointer ? {id:'pointer',name:'Live Pointer'} : { id:'offline', name:'Open the installed headset app and check that it still draws with Wi-Fi off' };
-  const spec = { title:render?'Headset Render variants':pointer?'Live Pointer and Input':'Embedded Headset package', parts:status === 'all' ? [part,{id:'library',name:'Open from library'}] : [part] };
-  const buildFailure = 'POST /api/projects/pc-headset-package-43a8e41f-e45a-4da0-8c8d-a5a2cac4daf1/package answered 409: The workspace packages no longer match its lockfile, so plugin packagers may not load. Press Rebuild to install them.';
-  const unexpected = 'POST /api/projects/sample/package answered 502: Packaging operation ended without a result.';
-  const instruction = status === 'conflict' ? buildFailure : status === 'failed' ? unexpected : status === 'done' ? 'Measurements recorded.' : render ? 'changing Render scale to 150% while the app runs.' : pointer ? 'Controller Off: the controller models should go, leaving their rays. When did it change?' : 'Reopening the embedded app with Wi-Fi off.';
-  const displayInstruction = render ? 'Render scale: 150%' : pointer ? 'When do the models disappear?' : undefined;
-  const prompt = pointer ? {id:'observe',question:displayInstruction!,choices:['Yes','No'],settings:'Controller: Off'} : status === 'conflict' ? { id:'prepare',question:instruction,choices:['Try again','Save failure'],recovery:true } : null;
-  const close = () => root.unmount();
-  const answer = (value: string) => {
-    if (status !== 'conflict' || value !== 'Try again') return close();
-    const question = 'First launch: is the app immersive with hands?';
-    root.render(<RunModal spec={spec} run={{part:part.id,current:part.id,instruction:question,prompt:{id:'observation',question,choices:['Yes','No'],other:true}}} pending={false} answer={close} />);
-  };
-  root.render(<RunModal spec={spec} run={{ check:render||pointer ? undefined : 'headset-package', part:status === 'all' ? 'all' : part.id, current:render||pointer?part.id:null, instruction, displayInstruction, prompt, diagnostic:status === 'failed' ? instruction : undefined, canAdvance:render }} pending={false} answer={answer} />);
+function debugTestSample(kind: string) {
+  const sleep = 'Unplug the USB cable, take the headset off and set it down. Do not touch it again until asked. Continue when its screen is dark.';
+  const hands = steps('Headset Hands and Controllers', ['Hands only', 'Controllers only', 'Hands and controllers']);
+  const sync = steps('Sync render with tracking', ['On for 60 s, then off for 40 s']);
+  const hold = 'No hand seen yet. Hold one hand in front of the cameras and keep it moving.';
+  const failure = 'Headset package did not finish: the app did not draw on the Quest within 90 s.';
+  const reached = { completed: ['part-0', 'part-1'], steps: { 'part-0': 'recorded' as const, 'part-1': 'recorded' as const } };
+  switch (kind) {
+    // The engine's words reach the window through test-message.ts, which turns each into one short status.
+    case 'working': return mount(LAUNCH, { part: 'all', current: 'part-4', ...idle, instruction: 'Each connected monitor in turn on desktop. Moving the app to monitor 2 of 2.', substeps: { count: 5, current: 4, step: { from: 4, count: 1 } } });
+    case 'waiting': return mount(steps('Headset Hands and Controllers', ['Hands only']), { part: 'part-0', current: 'part-0', ...idle, instruction: 'Put on the headset' });
+    case 'question': return mount(hands, { part: 'all', current: 'part-1', canAdvance: true, instruction: 'Point at a button. Is the dot on it?', prompt: question('Point at a button. Is the dot on it?'), substeps: { count: 12, current: 4, step: { from: 3, count: 5 } } });
+    case 'observation': return mount(steps('Embedded Headset package', ['Open from library']), { part: 'part-0', current: 'part-0', canAdvance: true, instruction: 'Is the app immersive with hands?', prompt: question('Is the app immersive with hands?') });
+    case 'substeps': return mount(CONNECTION, { part: 'all', current: 'part-1', canAdvance: true, instruction: sleep, prompt: question(sleep), substeps: { count: 13, current: 6, step: { from: 5, count: 5 } } });
+    case 'instruction': return mount(sync, { part: 'all', current: 'part-0', ...idle, instruction: 'Sync render with tracking ON (Render 72, Tracking 30, Rate step 2) for 60 seconds. Sit in front of the display and keep one hand moving.', displayInstruction: 'Sync render with tracking: On', wait: { until: Date.now() + 60000, then: 'Switching Sync render with tracking off' } });
+    case 'setting': return mount(steps('Live Pointer and Input', ['Live Pointer', 'Controllers only']), { part: 'all', current: 'part-0', canAdvance: true, instruction: 'Did the dot become a ring within a second?', prompt: question('Did the dot become a ring within a second?', ['Yes', 'No'], true, 'Dot Style: Ring') });
+    // 33 dots do not fit beside the count at this width, so the step line shows the current step's own 21.
+    case 'long-row': return mount(steps('Live Pointer and Input', ['Live Pointer', 'Controllers only']), { part: 'all', current: 'part-0', canAdvance: true, instruction: 'Did the dot become a ring within a second?', prompt: question('Did the dot become a ring within a second?'), substeps: { count: 33, current: 24, step: { from: 12, count: 21 } } });
+    case 'confirm': return mount(steps('Play on a sleeping headset', ['Wake on Play and check after a timed wait']), { part: 'part-0', current: 'part-0', canAdvance: true, instruction: 'Take the headset off and let it fall asleep. Continue when its screen is dark.', prompt: { id: 'wait', question: 'Take the headset off and let it fall asleep.', recovery: false, choices: ['Screen is dark'] } });
+    case 'broken': {
+      const retry = () => mount(PACKAGE, { part: 'all', current: 'part-0', canAdvance: true, instruction: 'First launch: is the app immersive with hands?', prompt: question('First launch: is the app immersive with hands?') });
+      return mount(PACKAGE, { part: 'all', current: null, canAdvance: true, instruction: failure, prompt: { id: 'preparation', question: failure, recovery: true, choices: ['Relaunch step', 'Save failure'] } }, undefined, value => value === 'Relaunch step' ? retry() : undefined);
+    }
+    case 'conflict': return mount(PACKAGE, { part: 'all', current: null, canAdvance: true, instruction: 'POST /api/projects/pc-headset-package/package answered 409: The workspace packages no longer match its lockfile, so plugin packagers may not load. Press Rebuild to install them.', prompt: { id: 'preparation', question: 'Package build failed', recovery: true, choices: ['Retry preparation', 'Save failure'] } });
+    case 'unknown': return mount(PACKAGE, { part: 'all', current: null, canAdvance: true, instruction: 'POST /api/projects/sample/package answered 502: Packaging operation ended without a result.', prompt: { id: 'preparation', question: 'Package build failed', recovery: true, choices: ['Retry preparation', 'Save failure'] } });
+    case 'problem': return mount(sync, { part: 'all', current: 'part-0', ...idle, instruction: hold, diagnostic: hold });
+    case 'done': return mount(PACKAGE, { part: 'all', current: 'part-2', ...idle, instruction: '', completed: ['part-0', 'part-1', 'part-2'], steps: { ...reached.steps, 'part-2': 'recorded' } }, 'recorded');
+    case 'failed': return mount(LAUNCH, { part: 'all', current: 'part-2', ...idle, instruction: 'App launch on desktop failed: Stop while launching: the app started after Stop.', ...reached, steps: { ...reached.steps, 'part-2': 'failed' }, substeps: { count: 5, current: 2, step: { from: 2, count: 1 } } }, 'failed');
+    case 'incomplete': return mount(PACKAGE, { part: 'all', current: 'part-2', ...idle, instruction: 'Required observations are missing: Still serving after 10 minutes.', ...reached, steps: { ...reached.steps, 'part-2': 'incomplete' } }, 'incomplete');
+    case 'lost': return mount(steps('Voice microphone in the headset', ['Microphone, speech and Push to talk']), { part: 'part-0', current: 'part-0', ...idle, instruction: 'Android platform-tools (adb) are missing. See Prerequisites, then start again.', steps: { 'part-0': 'failed' } }, 'failed');
+    default: throw new Error('Unknown test window sample.');
+  }
 }
 
 try {
@@ -213,20 +201,12 @@ try {
     await presetSave(state === 'preset-save' ? 'custom' : 'studio');
   } else if (state === 'icon-studio') {
     iconStudio();
-  } else if (state === 'test-waiting') {
-    debugTestWaiting();
   } else if (state === 'test-wait' || state.startsWith('test-wait-')) {
     debugTestWait(Number(state.slice('test-wait-'.length)) || undefined);
-  } else if (state === 'test-substeps') {
-    debugTestSubsteps();
   } else if (state === 'test-long-title') {
     debugTestLongTitle();
-  } else if (state === 'test-app-launch') {
-    debugTestAppLaunch();
-  } else if (state === 'test-preparation' || state === 'test-observation') {
-    debugTest(state === 'test-preparation');
-  } else if (state.startsWith('test-layout-')) {
-    debugTestLayout(state.slice('test-layout-'.length));
+  } else if (state.startsWith('test-')) {
+    debugTestSample(state.slice('test-'.length));
   } else if (state === 'widget-items') {
     openWidgetItemsDialog({ title: 'Hands widget', items: [{ key: 'fps', label: 'Frame rate' }, { key: 'latency', label: 'Latency' }, { key: 'joints', label: 'Tracked joints' }], hidden: ['latency'], onChange() {} });
   } else throw new Error('Unknown preview state.');

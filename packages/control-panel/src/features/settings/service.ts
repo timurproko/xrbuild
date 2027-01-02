@@ -87,7 +87,7 @@ export class SettingsService {
     if (!project.manifest) throw new HttpError(409, 'Project manifest unavailable');
     const jobs = this.ports.activeJobs();
     if (jobs.some(job => job.kind === 'update')) throw new HttpError(409, 'wait for the update to finish before changing projects');
-    const job = jobs.find(item => item.projectId === project.id);
+    const job = jobs.find(item => item.projectId === project.id && item.kind !== 'voice-model-download');
     if (job) throw new HttpError(409, `${job.title} is ${job.state} for this project`);
     if (this.ports.settingsWriteActive(project.id)) throw new HttpError(409, 'Settings are being saved; retry');
     const cursor = body.cursor, cursorScale = body.cursorScale as number | undefined;
@@ -124,7 +124,7 @@ export class SettingsService {
     if (project.readOnly) this.ports.assertProjectIdle(project);
     const jobs = this.ports.activeJobs();
     if (jobs.some(job => job.kind === 'update')) throw new HttpError(409, 'wait for the update to finish before changing projects');
-    const job = jobs.find(item => item.projectId === project.id);
+    const job = jobs.find(item => item.projectId === project.id && item.kind !== 'voice-model-download');
     if (job) throw new HttpError(409, `${job.title} is ${job.state} for this project`);
     if (this.ports.settingsWriteActive(project.id)) throw new HttpError(409, 'Settings are being saved; retry');
     return this.ports.withSettingsWrite(project.id, async () => {

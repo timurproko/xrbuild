@@ -538,6 +538,19 @@ button.ds-icon-button[aria-pressed="true"]:hover:not(:disabled) { background: co
 .ds-tooltip.ds-tooltip-chips { display: flex; flex-wrap: wrap; gap: var(--ds-space-chip); max-width: min(320px, calc(100vw - 16px)); padding: var(--ds-space-8); background: var(--ds-surface-raised); white-space: normal; line-height: var(--ds-line-height-normal); }
 button.ds-button-large { min-height: 44px; padding: var(--ds-space-8) var(--ds-space-16); }
 .ds-dialog-instruction { font-size: var(--ds-font-size-lg); margin: 0; }
+/* The running test window's rows. Its step line holds the count and, at its right, one unbroken row of dots for the whole
+   test; the status line is the window's one secondary title, with the countdown or the outcome at its right. */
+.ds-test-line { display: flex; align-items: center; justify-content: space-between; gap: var(--ds-space-8); min-height: 26px; }
+.ds-test-line .ds-step-dots { flex-wrap: nowrap; justify-content: flex-end; min-width: 0; }
+.ds-test-status { display: flex; align-items: flex-start; justify-content: space-between; gap: var(--ds-space-12); }
+.ds-dialog-small .ds-dialog-instruction { line-height: var(--ds-line-height-normal); font-weight: var(--ds-font-weight-regular); min-width: 0; overflow-wrap: anywhere; }
+.ds-test-wait { color: var(--ds-text-secondary); font-size: var(--ds-font-size-base); line-height: var(--ds-line-height-normal); }
+.ds-test-settings { display: grid; gap: var(--ds-space-4); margin: 0; font-size: var(--ds-font-size-base); line-height: var(--ds-line-height-normal); }
+.ds-test-settings > div { display: grid; grid-template-columns: auto 1fr; gap: var(--ds-space-12); }
+.ds-test-settings dt { color: var(--ds-text-secondary); }
+.ds-test-settings dd { margin: 0; }
+/* A large button that opens something (Other opens its field) stays highlighted while it is open. */
+button.ds-button-large[aria-pressed="true"] { background: var(--ds-interactive-subtle); color: var(--ds-interactive); }
 button.action-button { min-width: var(--action-button-w); height: 34px; padding: var(--ds-space-6) var(--ds-space-12); }
 input, select { font: inherit; font-size: var(--ds-font-size-base); color: var(--ds-text-primary); background: var(--ds-surface-subtle); border: 1px solid transparent; border-radius: var(--ds-radius-md); padding: var(--ds-space-8) var(--ds-space-10); width: 100%; }
 /* Every field shares the dropdown's hover border; a number field highlights while its stepper is hovered too. */
@@ -581,6 +594,7 @@ input[type="radio"]:checked::before { opacity: 1; }
 input[type="radio"]:disabled { opacity: var(--ds-opacity-disabled); }
 
 /* Design-system primitives (ui/design-system/components): sizes, loading and the rule. */
+.ds-input-large { min-height: 44px; padding-block: var(--ds-space-8); }
 .ds-input-small, .ds-number-control[data-size="sm"] input { min-height: 30px; padding-block: var(--ds-space-4); }
 .ds-icon > svg { display: block; }
 .ds-icon[data-size="sm"] svg { width: 14px; height: 14px; }
@@ -730,6 +744,7 @@ input.ds-range::-moz-range-thumb { width: 16px; height: 16px; border: 0; border-
 .ds-step-dots { display: flex; flex-wrap: wrap; align-items: center; gap: var(--ds-space-6); }
 .ds-step-dot { flex: none; width: var(--ds-space-8); height: var(--ds-space-8); border-radius: var(--ds-radius-pill); background: var(--ds-border-hover); transition: background-color var(--ds-duration-base); }
 .ds-step-dot[data-state="done"] { background: var(--ds-success); }
+.ds-step-dot[data-state="failed"] { background: var(--ds-error); }
 /* The current dot also wears a thin ring with a gap, easy to find at a glance and in a headset. An outline takes no
    layout space, so the row never moves as the current dot changes, and it clears the neighbours inside their gap. */
 .ds-step-dot[data-state="current"] { background: var(--ds-interactive); outline: calc(var(--ds-space-1) * 1.5) solid var(--ds-interactive); outline-offset: var(--ds-space-2); }
@@ -819,6 +834,7 @@ button.state[aria-busy="true"] .ds-icon svg { animation: ds-spin var(--ds-durati
 /* Countdown: the time left of a timed wait. The time keeps one width so the line never moves while it counts. */
 .ds-countdown { display: inline-flex; flex: none; align-items: baseline; gap: var(--ds-space-6); white-space: nowrap; }
 .ds-countdown-time { min-width: 5ch; text-align: right; font-family: var(--font-mono); font-size: var(--ds-font-size-lg); font-variant-numeric: tabular-nums; }
+.ds-countdown-large .ds-countdown-time { font-size: var(--ds-font-size-3xl); line-height: 1.1; font-weight: var(--ds-font-weight-semibold); color: var(--ds-text-primary); }
 .ds-countdown-label { color: var(--ds-text-secondary); font-size: var(--ds-font-size-sm); }
 
 /* Menus */

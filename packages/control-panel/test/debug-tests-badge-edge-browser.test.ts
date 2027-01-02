@@ -63,7 +63,8 @@ test('Debug Tests: a part\'s Running and Done badges share one right edge, a row
       await evaluate(`new Promise(done => requestAnimationFrame(() => requestAnimationFrame(done)))`);
       assert.equal(await evaluate('innerWidth'), width);
       const { checks, rows } = await evaluate(LAYOUT) as { checks: { label: string; right: number }[]; rows: PartRow[] };
-      assert.deepEqual(checks.map(check => check.label), ['Disconnected'], `${width} px: Prerequisites shows the headset's state`);
+      // A page opened during a run reads no Prerequisites: the rows above the Quest's keep their names and Refreshing.
+      assert.equal(checks.at(-1)?.label, 'Disconnected', `${width} px: Prerequisites shows the headset's state`);
       const edge = checks[0].right;
       assert.deepEqual(rows.map(row => [row.label, row.end.split(' ')[0]]), [['All steps', 'badge'], [spec!.parts[0].name, 'badge'], [spec!.parts[1].name, 'badge'], [spec!.parts[2].name, 'text']], `${width} px: All steps running, the first part done, the second running`);
       // A part is a button whose 1 px frame lights on hover; the badge ends a row's right space (12 px) inside it.

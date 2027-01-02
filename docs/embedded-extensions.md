@@ -931,10 +931,15 @@ branding exception: Build applies the same marker rule as source export. Plugins
 `app_plugin_query` and `app_*_create`; the host loads no other prefix or export names, and an `xrb_*` DLL or export
 fails the gate. Author-path detection uses printable binary-string context,
 not incidental drive-prefix bytes or bare `file://` protocol constants; named pipes are operating-system endpoints, not
-machine-local source files. The exact pinned public `libcef.dll` and `dxil.dll` hashes in `REVIEWED_RUNTIME_PATH_HASHES`
-retain reviewed upstream filesystem/build constants; any replacement bytes receive the full path check. These are not
-exceptions for an author's host/provider paths or unrelated dependency libraries; author paths in app code, maps and
-model data also remain blocking.
+machine-local source files. Generated text regex character classes containing only Unicode escapes, dashes, periods and
+digits are not treated as UNC paths when the candidate lies between `[` or `-` and `]` and contains at least three
+Unicode escapes; their occurrences remain in the v1 supplier-review inventory. Actual paths remain blocking.
+
+The exact pinned public `libcef.dll` and `dxil.dll` hashes in `REVIEWED_RUNTIME_PATH_HASHES` retain reviewed upstream
+filesystem/build constants. A separate built-in review covers exact upstream path-finding counts and digests in five
+pinned Voice Assistant model/runtime files, only at their exact `app/voice-assets/` package destinations and with their
+exact hashes. Replacement bytes, other destinations and source exports receive the ordinary checks. These reviews do not
+waive branding, credential or protected-author-root checks, or permit author paths in app code, maps or other model data.
 Rebuild the host after this change: deterministic source-path mapping for the host/CEF wrapper and a relative PE PDB
 reference remove local checkout/cache paths without deleting field-debug symbols from the user build store. The manual/
 nightly native lane packages the actual compiled host, CEF resources and bundled synthetic provider, without launching

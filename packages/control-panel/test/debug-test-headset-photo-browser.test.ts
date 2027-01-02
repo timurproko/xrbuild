@@ -10,6 +10,7 @@ import { createServer } from '../src/server.ts';
 import type { TestState } from '../ui/shared/models/debug-tests.ts';
 import { withBrowser, sleep, EVENTS_OPEN } from './browser-fixture.ts';
 import { BROWSER_STARTUP_MS } from './browser-launch.ts';
+import { prepareDebugTest } from './helpers/debug-test-preparation.ts';
 
 const APP = 'bundled:ui-kit';
 const UI_KIT = path.join(REPO, 'embedded/projects/core/ui-kit');
@@ -18,8 +19,8 @@ const questions = [
   { check: 'handlook', part: 'vr', choice: 'Yes' },
 ] as const;
 
-// The engine still presents the real questions. Stand in only for preparing the disposable app and the headset's launch,
-// frame lease and photo, so this test never opens a browser on a headset or uses an installed development workspace.
+// The engine still presents the real questions. Prerequisites prepares the real test copy; stand in only for the headset's
+// launch, frame lease and photo, so this test never opens a browser on a headset or uses an installed development workspace.
 async function headsetPanel(t: TestContext) {
   const root = await temporaryDirectory(t, { prefix: 'debug-headset-photo' }), workspace = path.join(root, 'workspace');
   await fs.mkdir(workspace);
@@ -43,16 +44,15 @@ async function headsetPanel(t: TestContext) {
   const request = globalThis.fetch;
   t.mock.method(globalThis, 'fetch', async (input: Parameters<typeof fetch>[0], init?: RequestInit) => {
     const url = new URL(String(input)), method = init?.method ?? 'GET';
-    if (url.origin !== new URL(server.url).origin || !new Headers(init?.headers).has('x-xrb-check-session')) return request(input, init);
+    if (url.origin !== new URL(server.url).origin) return request(input, init);
     const route = decodeURIComponent(url.pathname), body = init?.body ? JSON.parse(String(init.body)) : null;
-    if (route === `/api/projects/${APP}/portable-run/platform/headset`) return Response.json({ values });
     if (route === `/api/projects/${APP}/duplicate` && method === 'POST') {
-      copy = body.folder; appName = body.name;
-      const dir = path.join('projects', 'unsorted', copy);
-      await fs.mkdir(path.join(workspace, dir), { recursive: true });
-      await fs.copyFile(path.join(UI_KIT, 'index.html'), path.join(workspace, dir, 'index.html'));
-      return Response.json({ id: copy, dir });
+      const response = await request(input, init);
+      copy = (await response.clone().json()).id; appName = body.name;
+      return response;
     }
+    if (!new Headers(init?.headers).has('x-xrb-check-session')) return request(input, init);
+    if (route === `/api/projects/${APP}/portable-run/platform/headset`) return Response.json({ values });
     if (route === `/api/projects/${copy}/portable-run`) {
       if (method === 'PUT') { values = body.values; revision++; return Response.json({}); }
       return Response.json({ values, platform: 'headset', workingRevision: String(revision), receipt: { platform: 'headset', revision: String(revision) } });
@@ -130,6 +130,7 @@ test('headset test questions can take and copy photos before old Recordings read
         return response;
       };` });
     for (const { check, part, choice } of questions) {
+      await prepareDebugTest(server.url, { check, part, platform: 'headset', app: APP });
       await navigate(`${server.url}debug/?photo=${check}#test`, `${camera} && ${recordings} && ${EVENTS_OPEN}`);
       await until('photoTest.lists === 1 && photoTest.hands === 1', 'both library responses are held before launch');
       assert.equal(await evaluate(`${camera}.disabled`), true, 'the camera waits for a running app');

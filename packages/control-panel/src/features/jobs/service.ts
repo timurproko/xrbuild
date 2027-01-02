@@ -82,7 +82,7 @@ export async function admitLaunch<T>(settings: T | null | undefined, port: Launc
   return await port.captureRunSettings();
 }
 
-export const RUNTIME_FILE_JOBS: ReadonlySet<string> = new Set(['update', 'host-rebuild', 'cache-cleanup', 'desktop-setup', 'mesh-setup', 'tool-setup', 'headset-runtime', 'packager-setup', 'publisher-setup']);
+export const RUNTIME_FILE_JOBS: ReadonlySet<string> = new Set(['update', 'host-rebuild', 'cache-cleanup', 'desktop-setup', 'mesh-setup', 'voice-model-download', 'tool-setup', 'headset-runtime', 'packager-setup', 'publisher-setup']);
 
 export interface JobAdmissionPort<D = unknown> {
   activities: Pick<ActivityRegistry, 'busy' | 'count'>;
@@ -153,7 +153,7 @@ export function admitJob<D>(
   }
   try {
     // Resolve and lock an embedded project when queued work starts, not when it is admitted.
-    if (projectId?.startsWith('bundled:') && !['cache-cleanup', 'run', 'preview-run'].includes(kind)) {
+    if (projectId?.startsWith('bundled:') && !['cache-cleanup', 'run', 'preview-run', 'voice-model-download'].includes(kind)) {
       args[3] = ctx => port.preparation.withBundledProject(projectId, kind, () => work(ctx));
     }
     const job = port.jobs.start(...args);
@@ -181,6 +181,6 @@ export interface ProjectAdmissionPort {
 export function projectAdmissionRefusal(id: string, port: ProjectAdmissionPort): void {
   if (port.active().some(job => job.kind === 'update')) throw new HttpError(409, 'wait for the update to finish before changing projects');
   if (port.runnerProjectId() === id) throw new HttpError(409, `${id} is running: stop it first`);
-  const busy = port.active().find(job => job.projectId === id);
+  const busy = port.active().find(job => job.projectId === id && job.kind !== 'voice-model-download');
   if (busy) throw new HttpError(409, `${busy.title} is ${busy.state} for this project`);
 }

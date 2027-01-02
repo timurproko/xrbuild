@@ -131,37 +131,38 @@ test('Tests shares Prerequisites row height and gaps and clears dividers beside 
   });
 });
 
-test('Debug Tests dialog displays short package and unexpected errors', {skip:!process.env.XRB_TEST_BROWSER,timeout:BROWSER_STARTUP_MS+60000}, async t=>{
+test('Debug Tests dialog says what broke on its status line and what to do in a warning block, for a package conflict and an unknown error', {skip:!process.env.XRB_TEST_BROWSER,timeout:BROWSER_STARTUP_MS+60000}, async t=>{
   const server=await panel(t);
   await withBrowser(async({navigate,evaluate})=>{
-    for (const [state,expected] of [['conflict','Choose Rebuild'],['failed','See the log for details']]) {
-      await navigate(`${server.url}gallery/fixtures/dialogs.html?state=test-layout-${state}`,`document.documentElement.dataset.fixtureReady==='true' && !!document.querySelector('dialog[open] .ds-dialog-instruction')`);
-      assert.equal(await evaluate(`document.querySelector('dialog[open] .ds-dialog-instruction').textContent`),expected);
+    for (const [state,what,fix] of [['conflict','The workspace packages are out of date','Choose Rebuild, then start again.'],['unknown','The test could not continue','See the log for details.']]) {
+      await navigate(`${server.url}gallery/fixtures/dialogs.html?state=test-${state}`,`document.documentElement.dataset.fixtureReady==='true' && !!document.querySelector('dialog[open] .ds-dialog-instruction')`);
+      assert.equal(await evaluate(`document.querySelector('dialog[open] .ds-dialog-instruction').textContent`),what);
+      assert.equal(await evaluate(`document.querySelector('dialog[open] .item.tone-warn')?.textContent.trim()`),fix);
     }
   });
 });
 
 
 // The captain's "All test align on left label with other labels on right", then "for test modal show running main label
-// instead of this label with dot show dot on top right corner": under the title, the step label (Step N of M, from the
-// first step before it starts) starts where the title's text starts and stands alone, and the running state is the dot on the
-// window's top-right corner, in the warning colour when the run is blocked, in every status and a wide and narrow window.
-test('Debug Tests puts the step label under the title and the running dot on the window\'s corner', {skip:!process.env.XRB_TEST_BROWSER,timeout:BROWSER_STARTUP_MS+60000}, async t=>{
+// instead of this label with dot show dot on top right corner": under the title, the step line (the count alone) starts where
+// the title's text starts, and the running state is the dot on the window's top-right corner, in the warning colour when the
+// run is blocked or waits for the person, in every status and a wide and narrow window.
+test('Debug Tests puts the step line under the title and the running dot on the window\'s corner', {skip:!process.env.XRB_TEST_BROWSER,timeout:BROWSER_STARTUP_MS+60000}, async t=>{
   const server=await panel(t);
   await withBrowser(async({navigate,evaluate,send})=>{
-    const cases=[['all','Step 1 of 2','Launching'],['conflict','Step 1 of 1','Blocked'],['pointer','Step 1 of 1','Waiting for you']] as const;
+    const cases=[['conflict','1 of 3','Blocked'],['question','2 of 3','Waiting for you'],['working','5 of 5','Running']] as const;
     for (const width of [900,360]) for (const [state,text,name] of cases) {
       await send('Emulation.setDeviceMetricsOverride',{width,height:900,mobile:false,deviceScaleFactor:1});
-      await navigate(`${server.url}gallery/fixtures/dialogs.html?state=test-layout-${state}`,`document.documentElement.dataset.fixtureReady==='true' && !!document.querySelector('dialog[open] .ds-dialog-header .run-dot')`);
-      const layout=await evaluate(`(()=>{const dialog=document.querySelector('dialog[open]'), header=dialog.querySelector('.ds-dialog-header'), label=dialog.querySelector('#test-run-title').nextElementSibling, dot=header.querySelector('.run-dot');
+      await navigate(`${server.url}gallery/fixtures/dialogs.html?state=test-${state}`,`document.documentElement.dataset.fixtureReady==='true' && !!document.querySelector('dialog[open] .ds-dialog-header .run-dot')`);
+      const layout=await evaluate(`(()=>{const dialog=document.querySelector('dialog[open]'), header=dialog.querySelector('.ds-dialog-header'), label=dialog.querySelector('.ds-test-line .muted'), dot=header.querySelector('.run-dot');
         const a=label.getBoundingClientRect(), d=dot.getBoundingClientRect(), title=dialog.querySelector('.ds-dialog-title').getBoundingClientRect(), frame=dialog.getBoundingClientRect();
         return {text:label.textContent, left:a.left-title.left, badges:header.querySelectorAll('.state').length, name:dot.getAttribute('aria-label'),
           top:d.top-frame.top-dialog.clientTop, right:frame.left+dialog.clientLeft+dialog.clientWidth-d.right, clear:d.left>=a.right||d.bottom<=a.top};})()`) as {text:string;left:number;badges:number;name:string;top:number;right:number;clear:boolean};
       const what=`${state} at ${width} px`;
-      assert.deepEqual([layout.text,layout.badges,layout.name],[text,0,name],`${what}: the label alone, no badge in the header, and the dot named ${name}`);
-      assert.ok(Math.abs(layout.left)<=0.5,`${what}: the label starts under the title's text (${layout.left})`);
+      assert.deepEqual([layout.text,layout.badges,layout.name],[text,0,name],`${what}: the count alone, no badge in the header, and the dot named ${name}`);
+      assert.ok(Math.abs(layout.left)<=0.5,`${what}: the step line starts under the title's text (${layout.left})`);
       assert.ok(Math.abs(layout.top-8)<=0.5&&Math.abs(layout.right-10)<=0.5,`${what}: the dot sits on the window's top-right corner (${layout.top}, ${layout.right})`);
-      assert.ok(layout.clear,`${what}: the dot clears the label`);
+      assert.ok(layout.clear,`${what}: the dot clears the step line`);
     }
   });
 });

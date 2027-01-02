@@ -39,8 +39,8 @@ export type HeadsetState = { tools: boolean; runtime: RuntimeState };
  */
 type StartedJob = Omit<Job, 'lines'>;
 type PrerequisitePorts = {
-  /** Headset setup's rows; with an app identity, also that app's signing. */
-  setup(identity?: SetupIdentity): Promise<PackagerSetupStatus>;
+  /** Headset setup's rows; with an app identity, also that app's signing. `fresh` reads them again rather than reuse an answer. */
+  setup(identity?: SetupIdentity, fresh?: boolean): Promise<PackagerSetupStatus>;
   install(identity: SetupIdentity | undefined, step: string, acceptTerms: boolean): Promise<StartedJob>;
   /** The Quest over the cable, or over Wi-Fi for a step that runs over Wi-Fi alone. */
   headset(connection?: 'cable' | 'wifi'): Promise<HeadsetState>;
@@ -159,7 +159,8 @@ export class DebugTests {
    */
   private async prerequisites(check: string, platform: string, part: string, fresh = false, app = '', running = false): Promise<TestPrerequisites> {
     const port = this.ports.prerequisites, needs = prerequisitesFor(check, platform, part), groups = port ? needs : [], wifi = wifiOnly(check, part);
-    const rows = async (identity?: SetupIdentity) => (await port!.setup(identity).catch(() => null))?.steps ?? [];
+    // During a run the read asks whether a tool went missing since Play, which no kept answer can tell.
+    const rows = async (identity?: SetupIdentity) => (await port!.setup(identity, running).catch(() => null))?.steps ?? [];
     // Each read is independent of the others, so they run at once: the page waits for the slowest, not for their sum.
     const [prepared, setup, headset, built, presets] = await Promise.all([
       this.preparation ? this.preparation.rows(this.selectionOf(check, platform, part, app), fresh, running) : [],
@@ -397,7 +398,8 @@ export class DebugTests {
       await this.preparation?.settle(selection).catch(error => this.ports.log(`Could not record the test copy: ${(error as Error).message}`));
       // A Hands take still recording belongs to this run: it is saved before the run's report closes.
       await this.ports.endCaptures?.().catch(error => this.ports.log(`Could not end the capture: ${(error as Error).message}`));
-      run.prompt = null; run.substeps = undefined; run.wait = undefined; update(run.outcome); await writes;
+      // The dots stay in the saved run, so its result screen draws the row where the run ended.
+      run.prompt = null; run.wait = undefined; update(run.outcome); await writes;
       if (journalError) throw journalError;
       // A failed run keeps its reason and the panel's Output lines, so the report alone says why a headset check gave up.
       const output = this.ports.outputLines?.(run.start) ?? [];
