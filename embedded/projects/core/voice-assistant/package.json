@@ -12,7 +12,8 @@
   "scripts": {
     "dev": "vite",
     "build": "vite build",
-    "test": "vite build && tsx --experimental-vm-modules --test test/*.test.mjs"
+    "test": "vite build && tsx --experimental-vm-modules --test test/*.test.mjs",
+    "voice-run": "tsx --experimental-vm-modules test/voice-run/run.mjs"
   },
   "dependencies": {
     "@app/runtime": "workspace:*",
