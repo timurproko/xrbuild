@@ -13,7 +13,6 @@ test('the 390 px Debug header keeps the page menu clear of the Overlay and Tests
   const panel = createServer({ repo: REPO, workspace, port: await freePort() });
   panel.panel.nativeProviders = async () => ({ providers: [], error: null, rejected: [] });
   panel.panel.headsetStatus = async () => ({ tools: true, quest: null });
-  panel.panel.remoteUpdates.git = async () => ({ code: 1, output: '' });
   await new Promise<void>(resolve => panel.server.listen(panel.port, '127.0.0.1', resolve));
   onTeardown(t, () => panel.close());
 

@@ -26,7 +26,6 @@ for (const presetName of ['Default', 'Mesh preset']) test(`Hands keeps preset ${
   await saveHandsState(core, workspace, { owner: 'core', id: 'simulated' }, (await readHandsState(core, workspace)).revision);
   const original = await fs.readFile(path.join(workspace, 'config/hands/profile.json'), 'utf8');
   const app = createServer({ repo: core, workspace, port: await freePort() }), panel = app.panel as any;
-  panel.remoteUpdates.git = async () => ({ code: 1, output: '' });
   panel.nativeProviders = async () => ({ providers: [{ name: 'simulated', role: 'input', builtin: true, path: null, version: '1', description: 'metadata only' }], rejected: [], error: null });
   const sent: any[] = [];
   class Socket {

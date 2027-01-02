@@ -1,7 +1,7 @@
 export function ago(ms) {
-  if (!ms) return 'never';
+  if (!ms) return 'Never';
   const s = (Date.now() - ms) / 1000;
-  if (s < 60) return 'just now';
+  if (s < 60) return 'Just now';
   if (s < 3600) return `${Math.floor(s / 60)}m ago`;
   if (s < 86400) return `${Math.floor(s / 3600)}h ago`;
   return new Date(ms).toLocaleString();

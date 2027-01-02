@@ -12,6 +12,7 @@ import type { JobContext, JobRunner } from '../../jobs.ts';
 import { assertWritablePath } from '../../project-access.ts';
 import { packagePublication } from '../../package-embed.ts';
 import { packageDeliveryNeeds } from '../../package-staging.ts';
+import { requireVoiceFiles, voiceStoreRoot, type VoiceFile } from '../../voice-model-store.ts';
 import type { Manifest, Project } from '../../projects.ts';
 import type { RebuildPreparationRequest } from '../rebuild/contracts.ts';
 import type {
@@ -38,6 +39,7 @@ export interface PackagingHost {
   readonly preparingRebuild: boolean;
   readonly debugTools: Pick<DebugTools, 'portableConfig'>;
   manifestOf(project: Project): Manifest;
+  requiredVoiceFiles(manifest: Manifest): Promise<VoiceFile[]>;
   appControllerMapping: PackagingDeliveryPort['appControllerMapping'];
   requirePlatform(platform: string): Promise<void>;
   runtimeConfig: PackagingDeliveryPort['runtimeConfig'];
@@ -142,6 +144,12 @@ export function packagingBuildPort(host: PackagingHost): PackagingBuildPort {
     effectiveEntry: async project => (await effectiveProjectOutput(host.repo, host.workspace, project)).entry,
     prepareForPackage: (context, native) => host.prepareFor(context, { action: 'package', native }),
     prepareDelivery: (context, options) => host.prepareFor(context, { action: 'package', delivery: packageDeliveryNeeds(options) }, DELIVERY_PREPARATIONS),
+    voicePackageInput: async manifest => {
+      const files = await host.requiredVoiceFiles(manifest);
+      if (!files.length) return undefined;
+      await requireVoiceFiles(host.repo, host.workspace, files, manifest.name);
+      return { root: voiceStoreRoot(host.workspace), notices: path.join(host.repo, 'embedded/projects/core/voice-assistant/licenses'), files };
+    },
     deliveryDebug: debugOverlay(host),
     readAppDataFolder: () => readAppDataFolder(host.workspace),
     relayStamp: (projectId, target) => host.appAi.relayStamp(projectId, target),

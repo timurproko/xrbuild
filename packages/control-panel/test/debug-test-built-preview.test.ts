@@ -7,6 +7,7 @@ import { temporaryDirectory } from '@xr-build/test-runner/temp';
 import { REPO } from '../src/env.ts';
 import { freePort } from '../src/host-runner.ts';
 import { createServer } from '../src/server.ts';
+import { prepareDebugTest } from './helpers/debug-test-preparation.ts';
 
 // A built Browser part needs to display its app while Debug Tests still owns capture.
 test('the built document opened by Debug Tests serves the selected app while its check owns capture', async t => {
@@ -38,6 +39,7 @@ test('the built document opened by Debug Tests serves the selected app while its
     assert.equal(path.resolve(project.dir), path.join(path.dirname(source), project.id));
     await fs.rm(project.dir, { recursive: true });
   };
+  await prepareDebugTest(app.url, {check:'launch', part:'open', platform:'browser', app:'preview-source'});
   const run = await post('start', {check:'launch', part:'open', platform:'browser', app:'preview-source'});
   assert.equal(run.status, 202);
   const {id} = await run.json() as {id:string};

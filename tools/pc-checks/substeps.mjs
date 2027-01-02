@@ -6,7 +6,8 @@
 import { LIVE_STEPS } from './live.mjs';
 import { MODE_PARTS } from './mode-matrix.mjs';
 import { APPEARANCE, stylesOf } from './observations.mjs';
-import { partsFor, selectedParts } from './parts.mjs';
+import { partsFor, selectedParts, stepsOf } from './parts.mjs';
+import { familyOf } from './splits.mjs';
 import { INPUT_VARIANTS } from './summaries.mjs';
 
 const say = (start, flags = {}) => ({ start, ...flags });
@@ -16,8 +17,8 @@ const STYLES = { realistic: 'Realistic', simple: 'Simple ray', off: 'Off' };
 const BROWSER_OPEN = 'Is the newly opened app visible and drawing?';
 
 const switchTo = mode => skippable(`switching live to ${mode}`);
-// The camera recording of record, turn and tune: the recording's start, then its cue for each third (recordingCue), which a
-// recorder that ends early never reaches.
+// Camera recording's one step: the recording's start, then its cue for each third (recordingCue), which a recorder that
+// ends early never reaches.
 const RECORDING = [say('recording the cameras for '), ...['Hold your hand still', 'Now move your hand slowly.', 'Now move your hand fast'].map(skippable)];
 
 const LISTS = {
@@ -51,42 +52,44 @@ const LISTS = {
     recovery: [say('Recovery: Cable'), say('Recovery: WiFi Play with the cable in'), skippable('Recovery: pressing the Disconnected')],
     wifi: [say('Unplug the USB cable from the Quest'), say('Wi-Fi: waiting for sleep'), say('Wi-Fi: app open, nobody wearing it'), say('Put on the headset'), say('Wi-Fi: plug the USB cable back into the Quest')],
   })[part],
-  'pointer-input': part => [say(`${partsFor('pointer-input').find(p => p.id === part).name}: starting`), ...LIVE_STEPS[part].map(step => say(step.question))],
+  'pointer-input': part => [say(`${stepsOf('pointer-input').find(p => p.id === part).name}: starting`), ...LIVE_STEPS[part].map(step => say(step.question))],
   record: part => part === 'capture' ? RECORDING : [],
-  turn: part => part === 'capture' ? RECORDING : [],
-  tune: part => part === 'capture' ? RECORDING : [],
   eyewidth: part => part === 'visual' ? [say('Do thin edges, small text and your hand look the same')] : [],
 };
 
 /** The substeps of one step of a check, for the run's options (the platform decides App launch's). */
 export function substepsFor(check, part, options = {}) {
-  return LISTS[check]?.(part, options) ?? [];
+  return LISTS[familyOf(check)]?.(part, options) ?? [];
 }
 
 /** Whether a question or instruction is this substep. */
 export const matches = (entry, text) => typeof entry.start === 'string' ? text.startsWith(entry.start) : entry.start.test(text);
 
 /**
- * Follows one run's steps through their substep lists. `report` gets `{ count, current }` (current -1 before the first
- * substep) or null for a step with no list, before the text that moved it reaches the panel.
+ * Follows one run's steps through their substep lists. The window draws one row of dots for the whole test, one dot for
+ * each substep and one for a step with none, so `report` gets `{ count, current, step }` before the text that moved it
+ * reaches the panel: `count` is the row's length, `current` the dot in progress (the step's first dot until a substep is
+ * reached), and `step` the current step's own dots as `{ from, count }`, which the window shows alone when the row does
+ * not fit.
  */
 function substepTracker(check, options, report) {
-  let step = null, list = [], current = -1, fixed = true, relaunched = false, before = 0, total = 0;
-  const send = () => report(total ? { count: total, current: before + current } : list.length ? { count: list.length, current } : null);
+  let step = null, list = [], current = -1, fixed = true, relaunched = false;
+  // Each selected step's number of dots, in order; the current step's own count follows its list.
+  let sizes = new Map();
+  const state = () => {
+    let from = 0, count = 0;
+    for (const [id, size] of sizes) { if (id === step) from = count; count += size; }
+    return { count, current: from + Math.max(current, 0), step: { from, count: sizes.get(step) } };
+  };
+  const send = () => { sizes.set(step, Math.max(1, list.length)); report(state()); };
   return {
     part(id) {
       // App launch's own step inside WebXR Hands' Browser step is not one of WebXR Hands' steps, and Headset VR and MR
       // begins its lane again for the lane's second saved Mode, which is the same step.
       if (id === step || !partsFor(check).some(part => part.id === id)) return;
       step = id; list = substepsFor(check, id, options); current = -1; relaunched = false; fixed = !list[0]?.lead;
-      // Quest connection draws one row for the chosen steps together.
-      if (check === 'connection') {
-        before = 0; total = 0;
-        for (const one of selectedParts(check, options.part).map(part => part.id ?? part)) { const size = substepsFor(check, one, options).length; if (one === id) before = total; total += size; }
-        report({ count: total, current: before - 1 });
-        return;
-      }
-      report(fixed && list.length ? { count: list.length, current } : null);
+      sizes = new Map(selectedParts(check, options.part).map(part => { const one = part.id ?? part; return [one, Math.max(1, one === id ? list.length : substepsFor(check, one, options).length)]; }));
+      report(state());
     },
     text(text) {
       if (!list.length) return;

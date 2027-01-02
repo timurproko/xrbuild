@@ -104,8 +104,8 @@ test('Publish and Build separate publication from package actions without a stan
   assert.deepEqual(mergeJobSnapshot(savedJob, { ...savedJob, instance: 'job-2', lines: ['another job'] }).lines, savedJob.lines, 'old panel output cannot be adopted by a new job');
   assert.match(app, /console: \{ jobs: state\.jobs, events: false \}/, 'the console fills the page\'s own jobs store');
   assert.match(app, /j\.kind === 'packager-setup' && j\.state === 'running'/, 'a restored setup job disables duplicate setup actions');
-  assert.match(await fs.readFile(path.join(ui, 'features/console/console.ts'), 'utf8'), /const JOB_TONES(?:: Record<string, string>)? = \{ queued: 'warn', running: 'accent'/, 'the console exposes queued publication jobs separately from running work');
-  assert.match(await fs.readFile(path.join(ui, 'features/console/console.ts'), 'utf8'), /const pill(?:: Record<string, Tone>)? = \{ queued: 'busy', running: 'live'/, 'queued jobs use a distinct non-running state');
+  assert.match(await fs.readFile(path.join(ui, 'features/console/console.ts'), 'utf8'), /const JOB_TONES(?:: Record<string, string>)? = \{ queued: 'warn', running: 'success'/, 'the console exposes queued publication jobs separately from running work');
+  assert.match(await fs.readFile(path.join(ui, 'design-system/status-words.ts'), 'utf8'), /queued: \{ word: 'Queued', tone: 'busy' \}, running: \{ word: 'Running', tone: 'run' \}/, 'queued jobs use a distinct non-running state');
   assert.match(app, /\[\.\.\.statuses\]\.map\(\(\[publisher, status\]\) => effectivePublicationStatus\(p, publisher, status\)\?\.state\)/, 'idle sidebar publication state includes optimistic completion instead of waiting for polling');
   assert.match(app, /state\.jobs\.set\(job\.id,[\s\S]*renderJobsSoon\(\);[\s\S]*renderProjects\(\);[\s\S]*renderDetail\(\);/, 'an accepted publication request paints its sidebar job state immediately');
   assert.match(app, /state\.publicationOverrides\.set\(key, override\);[\s\S]*renderProjects\(\);[\s\S]*renderDetail\(true\)/, 'successful publication completion paints the final sidebar state before publisher polling');

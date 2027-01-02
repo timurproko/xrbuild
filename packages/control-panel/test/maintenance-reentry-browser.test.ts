@@ -26,7 +26,6 @@ for (const action of ['rebuild', 'update'] as const) test(`${action}: delayed pr
   });
   const f = await fixture(t);
   server = createServer({ repo: f.core.checkout, workspace: f.workspace.checkout, port: await freePort() });
-  server.panel.remoteUpdates.git = async () => ({ code: 1, output: '' });
   let checks = 0, phases = 0;
   server.panel.desktopSetup = { isBusy: async () => false, check: async () => {
     checks++; await preflight.wait; return { canBuild: true, busy: false, steps: [] };
@@ -91,7 +90,7 @@ for (const action of ['rebuild', 'update'] as const) test(`${action}: delayed pr
     const jobs = server!.panel.jobs.list();
     assert.equal(jobs.length, 1); assert.equal(phases, 1); assert.equal(jobs[0].state, 'cancelled');
     assert.ok(!jobs[0].lines.includes('Rebuild complete.'));
-    assert.equal(await browser.evaluate(`document.querySelector('#jobs [data-job="${jobs[0].id}"]').closest('.item').querySelector('.value .state').textContent`), 'cancelled');
+    assert.equal(await browser.evaluate(`document.querySelector('#jobs [data-job="${jobs[0].id}"]').closest('.item').querySelector('.value .state').textContent`), 'Cancelled');
     assert.equal(await browser.evaluate(`document.querySelector('.job-filter[data-state="cancelled"] .n').textContent`), '1');
     assert.equal(await browser.evaluate(`document.querySelector('.job-filter[data-state="failed"] .n').textContent`), '0');
     if (process.env.XRB_TEST_ARTIFACTS) {

@@ -38,7 +38,6 @@ async function fixture(t: TestContext, manifest: object = { name: 'Sample', kind
   await fs.mkdir(project, { recursive: true });
   await fs.writeFile(path.join(project, 'xrb-project.json'), JSON.stringify(manifest));
   const port = await freePort(), panel = createServer({ repo, workspace, port, recordingsRoot: await temporaryDirectory(t, { prefix: 'shots-profile' }) });
-  panel.panel.remoteUpdates.git = async () => ({ code: 1, output: '' });
   await new Promise<void>(resolve => panel.server.listen(port, '127.0.0.1', resolve));
   onTeardown(t, () => panel.close());
   const store = panel.panel.screenshots;

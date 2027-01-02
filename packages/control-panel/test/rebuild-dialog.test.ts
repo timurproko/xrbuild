@@ -66,7 +66,7 @@ test('update presentation follows its steps and reports Git refusals and the res
 test('the passive update hint reads the list Update opens, and it and local eligibility move nothing until the explicit action', async t => {
   const f = await fixture(t), dir = f.workspace.checkout;
   const before = await snapshot(dir), tip = await f.workspace.publish('shared.txt', 'New room defaults\n');
-  const server = createServer({ repo: f.core.checkout, workspace: dir, workspaceKind: 'explicit', port: await freePort() });
+  const server = createServer({ askOrigin: true, repo: f.core.checkout, workspace: dir, workspaceKind: 'explicit', port: await freePort() });
   server.panel.updateDeps = { git: f.runner };
   onTeardown(t, () => server.close());
   await new Promise<void>(resolve => server.server.listen(server.port, '127.0.0.1', resolve));

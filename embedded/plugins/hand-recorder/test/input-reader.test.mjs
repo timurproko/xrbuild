@@ -78,3 +78,15 @@ test('v2 remains hand-only and normalizes without rewriting bytes',async t=>{
   const doc={kind:'xrbuild-hand-session',version:2,id:ID,source:{owner:'core:fixture',id:'native'},sessionId:'session-1',epoch:'source-1',frameSpace:'panel-metres',axes:'x-right,y-up,z-viewer',processing:'provider-published',globalAdjustmentsApplied:false,clockDomain:'windows-qpc-ms',samples:[sample(5),sample(6,10)]};
   const raw=await file(t,doc),before=await fs.readFile(raw); const r=await openRecording(raw); const events=await collect(r.events()); assert.equal(events.length,2); assert.equal(events[0].sourceSequence,5); assert.equal(events[1].offsetMs,10); assert.equal(r.tracks.length,1); await r.close(); assert.deepEqual(await fs.readFile(raw),before);
 });
+test('an event whose pretty size is just over its track bound is refused, and one at the bound is accepted, when the ceiling cannot vouch for it', async t => {
+  const build = bound => { const k = { ...track('keyboard'), bounds: { eventBytes: bound, stateItems: 256, textBytes: 65536 } }; return { k, e: event(k, 0, 1, 1) }; };
+  const { e: probe } = build(131072); probe.data.text = 'a'.repeat(2000);
+  const exact = Buffer.byteLength(rawJSON(probe)); // the ceiling of 6 bytes a character is far above this, so only the exact walk decides
+  for (const [bound, accepted] of [[exact, true], [exact - 1, false]]) {
+    const { k, e } = build(bound); e.data.text = 'a'.repeat(2000);
+    // Written compact so its own bytes stay under the bound and only the pretty-size measure can refuse it.
+    const raw = await file(t, JSON.stringify({ ...header(), tracks: [{ ...k, events: [e] }] }));
+    if (accepted) { const r = await openRecording(raw); t.after(() => r.close()); assert.equal(r.stats.events, 1); }
+    else await assert.rejects(openRecording(raw), /bound|unsupported structure/i);
+  }
+});

@@ -85,10 +85,22 @@ export function outcome(owner, relative, state, reason, extra = {}) {
   return { owner, id: `${owner}:${relative}`, relative, state, reason, ...extra };
 }
 
-/** Removes `target` and records the named result; a removal error is a failure, never a silent skip. */
+/** The pauses between whole delete attempts while Windows still holds a file: a target still held after about 4 s is left. */
+const HELD_PAUSES = [250, 500, 1000, 2000];
+
+/**
+ * Removes `target` and records the named result; a removal error is a failure, never a silent skip. Not fs.rm's
+ * maxRetries: Node repeats them at every folder level, so one file a running build or host still holds kept this going
+ * for minutes. A target still held is left for a later run (pruneStaging) and its failure is printed.
+ */
 export async function removeRecorded(cleanup, root, owner, relative, target, reason, extra = {}) {
   try {
-    await fs.rm(target, { recursive: true, force: true, maxRetries: 2 });
+    for (let attempt = 0; ; attempt++) {
+      try { await fs.rm(target, { recursive: true, force: true }); break; } catch (error) {
+        if (attempt >= HELD_PAUSES.length || !['EBUSY', 'EPERM', 'ENOTEMPTY'].includes(error.code)) throw error;
+        await new Promise(resolve => setTimeout(resolve, HELD_PAUSES[attempt]));
+      }
+    }
     if (await lstatOrNull(target)) throw Object.assign(new Error('still present after removal'), { code: 'ENOTEMPTY' });
     cleanup.push(outcome(owner, relative, 'removed', reason, extra));
     return true;

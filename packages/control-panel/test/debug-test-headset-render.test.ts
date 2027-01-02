@@ -4,6 +4,8 @@ import { once } from 'node:events';
 import fs from 'node:fs/promises';
 import path from 'node:path';
 import { test } from 'node:test';
+import { executeCheck } from '@xr-build/pc-checks/engine';
+import { prepareAppCopy } from '@xr-build/pc-checks/preparation';
 import { onTeardown, temporaryDirectory } from '@xr-build/test-runner/temp';
 import { REPO } from '../src/env.ts';
 import { freePort } from '../src/host-runner.ts';
@@ -25,7 +27,10 @@ for (const scenario of [
   test(`Debug Tests ${scenario.name}`, { timeout: 30_000 }, async t => {
     const workspace = await temporaryDirectory(t, { prefix: 'check-xr-render' });
     const port = await freePort();
-    const app = createServer({ repo: REPO, workspace, diagnosticsDir: path.join(workspace, 'diagnostics'), port, devSnapshot: true, debugTestPrerequisites: null });
+    // No Prerequisites are read here: the test prepares the app's test copy itself, as Prepare does, and hands it to the check.
+    let copied: Awaited<ReturnType<typeof prepareAppCopy>> | undefined;
+    const app = createServer({ repo: REPO, workspace, diagnosticsDir: path.join(workspace, 'diagnostics'), port, devSnapshot: true, debugTestPrerequisites: null,
+      debugTestRunner: (options, io) => executeCheck({ ...options, prepared: { copy: copied } }, io) });
     const client = runSettingsClient(app.url);
     const prepared = Promise.withResolvers<{ copy: string; view: RunSettingsView }>(), proceed = Promise.withResolvers<void>();
     const finished = Promise.withResolvers<void>();
@@ -51,11 +56,11 @@ for (const scenario of [
       assert.equal(current.workingRevision, original.workingRevision);
     };
 
+    copied = await prepareAppCopy({ port, app: id });
+
     // Keep fixture files in the test workspace instead of moving them to the operating system's Recycle Bin.
-    let lastRender: RunSettingsView['values']['render'];
     t.mock.method(app.panel, 'deleteProject', async (project: { id: string; dir: string }) => {
       assert.match(path.relative(workspace, project.dir), /^projects[\\/][^\\/]+[\\/]pc-(?:headset|test)-[0-9a-f-]+$/);
-      if (scenario.variant) lastRender = (await client.view(project.id) as RunSettingsView).values.render;
       await fs.rm(project.dir, { recursive: true });
     });
     // Hold the real saved response before the runner can issue a device or Browser launch request.
@@ -92,8 +97,9 @@ for (const scenario of [
     const history = (await client.request('GET', '/api/debug/tests')).json as TestState;
     const result = history.history.find(item => item.id === runId);
     assert.equal(result?.outcome, scenario.outcome, result?.instruction);
-    if (scenario.variant) assert.deepEqual(lastRender, scenario.variant);
-    assert.equal((await client.request('GET', `/api/projects/${encodeURIComponent(copy)}/portable-run`)).status, 404);
+    // The test copy stays for the next test, with the settings this run gave it.
+    if (scenario.variant) assert.deepEqual((await client.view(copy) as RunSettingsView).values.render, scenario.variant);
+    assert.equal((await client.request('GET', `/api/projects/${encodeURIComponent(copy)}/portable-run`)).status, 200);
     await assertSaved();
   });
 }

@@ -120,6 +120,8 @@ export interface PackagerBuildOptions {
    * Ship each into the package's plugins/<name>/. Unset (an older caller): `<runtimeDir>/plugins/<name>`.
    */
   pluginDirs?: Record<string, string>;
+  /** Resolve-time only: verified voice files and their redistribution notices. */
+  voice?: { root: string; notices: string; files: import('./voice-model-store.ts').VoiceFile[] };
   /** Resolve-time only: committed mesh selection and catalog; never forwarded to targets. */
   mesh?: import('./hand-mesh-package.ts').MeshPackageInput;
   /** Resolve-time only: owning plugin sources and pinned dependency storage. Never forwarded to targets. */

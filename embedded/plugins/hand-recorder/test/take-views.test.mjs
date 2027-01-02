@@ -17,7 +17,7 @@ import { TakeChangedError, identityOf, readStill, pinnedRead, removeVerifiedJour
 import { createPanelExtension } from '../server.mjs';
 import { RecordingLibraries } from '../library-set.mjs';
 import { rawJSON } from '../format.mjs';
-import { track, event, header, sample, scratch, ID } from './storage-fixtures.mjs';
+import { track, event, header, sample, scratch, roundedFileIds, ID } from './storage-fixtures.mjs';
 
 const apiFile = process.env.XRB_PLUGIN_API;
 const meta = JSON.parse(await fs.readFile(new URL('../xrb-plugin.json', import.meta.url), 'utf8'));
@@ -551,8 +551,9 @@ test('a take edited after the retirement proof was written but before the journa
 });
 
 // The swap lands after the claim handle is closed (a folder with an open claim cannot be renamed on Windows) and before the folder is retired.
-test('a journal folder swapped for another after it was verified is not retired, and the swapped-in folder and its claim are left alone', { skip: !apiFile }, async t => {
+test('a journal folder swapped for another after it was verified is not retired, and the swapped-in folder and its claim are left alone, even when their 64-bit IDs read as the same number', { skip: !apiFile }, async t => {
   const userHome = await scratch(t), { entry, writer } = await save(userHome, 20, { keepJournal: true }), raw = rawOf(userHome, entry.id), root = path.dirname(raw);
+  await roundedFileIds(t);
   const aside = `${writer.dir}-aside`, writeFile = fs.writeFile; let swapped = false;
   fs.writeFile = async (target, ...rest) => {
     if (String(target).endsWith('.retired.json') && !swapped) { swapped = true; await fs.rename(writer.dir, aside); await fs.mkdir(writer.dir); await writeFile(path.join(writer.dir, 'other.txt'), 'x'); await writeFile(path.join(writer.dir, '.recovery.lock'), 'theirs'); }
@@ -593,8 +594,9 @@ test('a save whose file disappears while its metadata is written is refused, lea
   assert.deepEqual((await new RecordingLibrary(handsPlace(userHome)).list()).map(item => item.id), [kept.id], 'only the earlier take is listed');
 });
 
-test('a journal copy whose removal failed is removed by the next clean-up of the same take and frees its space, and no other folder is touched', { skip: !apiFile }, async t => {
+test('a journal copy whose removal failed is removed by the next clean-up of the same take and frees its space, and no other folder is touched, even one whose 64-bit ID reads as the same number', { skip: !apiFile }, async t => {
   const userHome = await scratch(t), { entry, writer } = await save(userHome, 20, { keepJournal: true }), raw = rawOf(userHome, entry.id), root = path.dirname(raw);
+  await roundedFileIds(t);
   // Folders that only look like this take's retired copy: beside the journals, and inside the folder retired copies go to, under another take's number.
   const unproven = path.join(root, '.retired', `${entry.id}-${'2'.repeat(36)}`), lookalike = path.join(root, `.retired-${entry.id}-${'0'.repeat(36)}`), other = path.join(root, '.retired', `${ID}-${'0'.repeat(36)}`);
   await fs.mkdir(lookalike); await fs.mkdir(other, { recursive: true });
@@ -643,6 +645,9 @@ test('a failed journal removal during Delete leaves the take whole, and deleting
   try { await assert.rejects(extension.request('delete', 'POST', { id: entry.id, revision: entry.revision }), /the copy is held/); } finally { fs.rm = remove; }
   await fs.access(raw); await assert.rejects(fs.stat(writer.dir), { code: 'ENOENT' });
   assert.equal((await fs.readdir(path.join(root, '.retired'))).filter(name => !name.endsWith('.retired.json')).length, 1, 'the failed removal left one retired copy and the take is still there');
+  // A copy retired by an earlier version, whose proof saved the folder's identity as numbers, is still recognized as retired.
+  const legacy = path.join(root, '.retired', `${entry.id}-${'6'.repeat(36)}`); await fs.mkdir(legacy); const { dev, ino } = await fs.lstat(legacy);
+  await fs.writeFile(`${legacy}.retired.json`, JSON.stringify({ version: 1, id: entry.id, hash: 'x', dev, ino }));
   assert.deepEqual(await extension.request('delete', 'POST', { id: entry.id, revision: entry.revision }), { deleted: entry.id });
   assert.deepEqual(await fs.readdir(path.join(root, '.retired')), [], 'the retry freed the copy');
 });

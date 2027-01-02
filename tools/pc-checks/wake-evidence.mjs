@@ -87,9 +87,11 @@ export function wakeResults(name, run) {
 }
 
 /**
- * The survival result. `survival` is null when the check never reached the wait, else { waitS, endedAtS, phase, lease,
- * wearer, sensor }: `endedAtS` is set when the run ended during the wait, `lease` says whether the panel still held a
- * current frame lease, `wearer` is 'yes', 'no', 'unclear' or null when nobody answered, and `sensor` is wakeAttempt's.
+ * The survival result. `survival` is null when the check never reached the wait, else { waitS, waitedS, adb, asleepAtS,
+ * endedAtS, phase, lease, wearer, sensor }: `waitS` is the longest wait and `waitedS` the one that ran, `adb` says whether
+ * the check read the Quest's power during it and `asleepAtS` when it first read asleep (null when it never did),
+ * `endedAtS` is set when the run ended during the wait, `lease` says whether the panel still held a current frame lease,
+ * `wearer` is 'yes', 'no', 'unclear' or null when nobody answered, and `sensor` is wakeAttempt's.
  * A run that ends after the observation keeps it: `laterEnded` only adds when.
  */
 export function survivalLine(survival, laterEnded) {
@@ -98,7 +100,10 @@ export function survivalLine(survival, laterEnded) {
   if (!survival) return `${label}: not measured: the check stopped before the survival wait.`;
   const wait = `${Math.round(survival.waitS / 60)}-minute wait`;
   if (survival.endedAtS !== null) return `${label}: not measured: the run ended (${survival.phase}) ${survival.endedAtS > 0 ? `about ${survival.endedAtS} s into` : 'by the end of'} the ${wait}, before the observation.`;
-  const parts = [`after a timed ${wait} with the app open (the check does not know whether the headset slept again), the panel's run was ${survival.phase} and its frame lease ${survival.lease ? 'was current (the page still renewed it; this is not a view of the headset)' : 'had lapsed (the page stopped renewing it)'}`];
+  const slept = survival.asleepAtS != null ? `after a ${survival.waitedS}-second wait with the app open, in which adb read the Quest asleep ${survival.asleepAtS} s in,`
+    : survival.adb ? `after a timed ${wait} with the app open, in which adb never read the Quest asleep,`
+      : `after a timed ${wait} with the app open (the check does not know whether the headset slept again),`;
+  const parts = [`${slept} the panel's run was ${survival.phase} and its frame lease ${survival.lease ? 'was current (the page still renewed it; this is not a view of the headset)' : 'had lapsed (the page stopped renewing it)'}`];
   parts.push(survival.wearer === 'yes' ? 'the wearer saw the app drawing' : survival.wearer === 'no' ? 'the wearer saw it not drawing' : survival.wearer === 'unclear' ? 'the wearer gave no clear answer' : 'no wearer answered');
   if (laterEnded) parts.push(`the run ended later (${laterEnded}), after this observation`);
   return `${label}: ${survival.movedOn ? 'moved on by the person before the wait was over, so this is not a measured survival; ' : ''}${parts.join('; ')}.`;

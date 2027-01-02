@@ -49,3 +49,7 @@ is what your code will draw. A view built from it looks like the rest of the app
   shows it.
 - `test/design-gallery-browser.test.ts` fails when an exported component has no page whose Usage imports it, or when a
   token is missing from the Tokens pages.
+
+## Labels
+
+Every label starts with a capital and the rest stays lowercase unless a name; ids, file names, units and addresses keep their spelling. State words come from `ui/design-system/status-words.ts`. A small opener with a chevron (Output, Report, Details, Advanced) is the `Disclosure` component. `test/label-capitals.test.ts` checks it.

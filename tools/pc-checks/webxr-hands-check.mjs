@@ -7,6 +7,8 @@ import { MODE_LANES } from './mode-matrix.mjs';
 import { countedPause } from './waits.mjs';
 
 const RECORDER = '/api/panel-extensions/bundled%3Ahand-recorder/';
+/** Each take's length in seconds: the Browser's, the Browser's second take the run ends in, and each Quest mode's. */
+export const TAKE_S = Object.freeze({ browser: 5, ending: 3, quest: 4 });
 const LINKS = [['cable', 'Cable'], ['wifi', 'Wi-Fi']];
 /** The take still recording: the Recorder keeps its last take after saving it, so the take alone does not say it runs. */
 export const recordingTake = capture => ['arming', 'recording'].includes(capture?.phase) ? capture.take : null;
@@ -49,7 +51,7 @@ export async function handsTake(run, { step, api, sleep, move, reading = () => {
     return [...lines, missed(`${label}: a second recording was not offered (${why}).`, { ending: 'run ended', refused: true, reason: why })];
   }
   await api(run.port, 'POST', RECORDER + 'capture-start', { commandId: randomUUID(), headerId: again.headerId, targetEpoch: again.targetEpoch, only: 'hands' });
-  await countedPause(3, 'Ending the run.', sleep);
+  await countedPause(TAKE_S.ending, 'Ending the run.', sleep);
   const second = recordingTake((await state()).capture);
   await run.stopRun(); run.started = false;
   const ended = second ? await listed(state, sleep, second.id, true) : null;
@@ -62,12 +64,12 @@ export async function handsTake(run, { step, api, sleep, move, reading = () => {
  * through `withRelaunch` and takes one take in VR and one in MR (the return to MR is not recorded).
  */
 export async function webxrHandsCheck(run, options, io) {
-  const { step, begin, withRelaunch, launchBrowser, seconds = 4 } = io;
+  const { step, begin, withRelaunch, launchBrowser, seconds = TAKE_S.quest } = io;
   const results = ["WebXR Hands recording (Browser, then the Quest's VR and MR over Cable and Wi-Fi; each lane starts in MR and leaves the app's Run settings as it found them):"];
   if (begin(options, 'browser')) {
     step('Browser: opening the app in the Browser. Keep a hand in front of the cameras when it asks.');
     await launchBrowser();
-    results.push(...await handsTake(run, io, 'Browser', 5, { endRun: true }));
+    results.push(...await handsTake(run, io, 'Browser', TAKE_S.browser, { endRun: true }));
   }
   for (const [connection, link] of LINKS) {
     if (!begin(options, connection)) continue;

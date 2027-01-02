@@ -31,7 +31,6 @@ async function fixture(t: TestContext) {
   const rename = (name: string) => fs.writeFile(path.join(project, 'xrb-project.json'), JSON.stringify({ name, kind: 'app', entry: 'dist' }));
   await rename('Sample project');
   const panel = createServer({ repo, workspace, port: await freePort() });
-  panel.panel.remoteUpdates.git = async () => ({ code: 1, output: '' });
   await new Promise<void>(resolve => panel.server.listen(panel.port, '127.0.0.1', resolve));
   onTeardown(t, () => panel.close());
   return { ...panel, rename };

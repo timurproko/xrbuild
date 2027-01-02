@@ -78,7 +78,7 @@ test('Apps sidebar embedded labels and inset focus rings fit rows and section bo
             labels:[...section.querySelectorAll('.sec-head,.meta')].map(node=>node.textContent)};
         })()`);
         assert.ok(layout.offset < 0, `${theme}/${width}: inset focus`); assert.equal(layout.inside, true); assert.equal(layout.clear, true);
-        assert.ok(layout.labels.every((text: string) => !/bundled|read-only/i.test(text))); assert.ok(layout.labels.some((text: string) => text.includes('embedded')));
+        assert.ok(layout.labels.every((text: string) => !/bundled|read-only/i.test(text))); assert.ok(layout.labels.some((text: string) => text.includes('Embedded')));
       }
     });
   } finally { await panel.close(); }

@@ -1003,11 +1003,15 @@ Update and host Rebuild SHALL offer Cancel and stop only their owned process tre
 
 ### Requirement: Capitalised status captions
 
-Rebuild and Update in the status bar, the manual Restart action in More and every run status SHALL use capitalised captions.
+Every label SHALL start with a capital letter and continue in lowercase unless a name. Values such as ids, file names, units and addresses keep their spelling. Rebuild and Update in the status bar, the manual Restart action in More and every run status SHALL use capitalised captions, and each state SHALL read one word and tone from the design system's status list.
 
 #### Scenario: Outdated panel
 - **WHEN** the panel's server code changed after it started
 - **THEN** More offers Restart, and no Restart badge appears in the status bar
+
+#### Scenario: A job's state
+- **WHEN** Jobs shows a queued, running, done, failed or cancelled job
+- **THEN** its pill reads Queued, Running, Done, Failed or Cancelled, and Running is green
 
 ### Requirement: Rate widgets stay in the header
 
@@ -1744,11 +1748,20 @@ Before packaging, Build SHALL prepare each runtime generation the package select
 - **THEN** the build fails naming the runtime and the reason
 
 ### Requirement: Build folder names are not author fingerprints
-The package check SHALL NOT use a build-configuration or output folder name (such as Release, Debug, x64 or dist) alone as an author fingerprint; the full protected root, its trailing pair and the nearest other distinctive folder SHALL still be checked.
+The package check SHALL NOT use a build-configuration, output or package input folder name (such as Release, Debug, x64, dist, input or inputs) alone as an author fingerprint. It SHALL still check the full protected root, its trailing pair when it has at least two folders, and the nearest distinctive folder. A root consisting of one generic folder SHALL be matched only by its full spelling.
 
 #### Scenario: Supplier library names its own Release folder
 - **WHEN** a reviewed supplier library contains its own build path ending in Release and the host output folder also ends in Release
 - **THEN** the package check accepts the reviewed library, and still refuses a path under the host output folder
+
+#### Scenario: Package input folder names are generic
+- **WHEN** a supplier file contains ordinary text naming input or inputs and a protected package staging root ends in either name
+- **THEN** that generic name alone does not block the file
+- **AND** the full root, its trailing folder pair and its nearest distinctive ancestor still block an author path
+
+#### Scenario: One generic folder at a filesystem root
+- **WHEN** a protected root consists of a filesystem root and a single generic folder
+- **THEN** only the full protected root spelling is used as its fingerprint
 
 ### Requirement: Opening a folder answers at once
 Opening a folder or file in the shell from the panel SHALL NOT wait for plugin discovery, and its icon button SHALL show an Opening status pill at once, left of the icon, like the copy confirmation.
@@ -7025,3 +7038,11 @@ When a full restart closes the front, each press the front still holds and never
 #### Scenario: A read held when the front closes
 - **WHEN** a read or event stream is held or open when a full restart closes the front
 - **THEN** it closes without an answer and the page reads again or reconnects once the panel is back
+
+### Requirement: One small opener
+
+Every small opener with a chevron, such as Output, Report, Details and Advanced, SHALL be the shared Disclosure component: a capitalised word after one chevron, with the same size, colour and spacing.
+
+#### Scenario: An opener
+- **WHEN** a row offers Output, Report or Details
+- **THEN** it draws the shared chevron and a capitalised word, closed pointing right and open pointing down

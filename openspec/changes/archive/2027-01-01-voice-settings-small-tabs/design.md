@@ -1,0 +1,3 @@
+## Design
+
+The library declares four headings marked as small tabs, which the App card already draws (small tabs that keep every panel drawn, so saving and live changes are unchanged). Library switches are packed two to a column like the app's own. The Models row is drawn at the end of the Performance small tab, and its attention puts the dot on that tab and on the tab holding it. The panel ignores a retired saved Voice value instead of reporting it undeclared. The title of the app's own library stays APP through the existing rule; the library's declared label becomes Voice Assistant for other apps.

@@ -21,7 +21,6 @@ async function openPanel(t: TestContext, prefix: string, plugin?: Record<string,
   }
   const server = createServer({ repo: REPO, workspace, port: await freePort() });
   server.panel.nativeProviders = async () => ({ providers: [], error: null, rejected: [] });
-  server.panel.remoteUpdates.git = async () => ({ code: 1, output: '' });
   if (plugin) {
     // Inert runner-state fixture, not a native app: the Launcher reads as running with frames, so the header's run control
     // is the run contributions' active target, as it is while an app runs.

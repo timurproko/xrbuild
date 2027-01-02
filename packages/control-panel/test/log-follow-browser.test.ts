@@ -12,7 +12,6 @@ test('a job log shows every line, follows only at its end, and scrolled up offer
   const workspace = await temporaryDirectory(t, { prefix: 'log-follow' }), port = await freePort();
   const panel = createServer({ repo: root, workspace, port, developerMode: true });
   onTeardown(t, () => panel.close());
-  panel.panel.remoteUpdates.git = async () => ({ code: 1, output: '' });
   await new Promise<void>(resolve => panel.server.listen(port, '127.0.0.1', resolve));
     await withBrowser(async ({ navigate, evaluate }) => {
       await navigate(panel.url, `!!document.querySelector('#jobs')`);
@@ -52,7 +51,6 @@ test('a job log filled while its card or the console is closed opens at its late
   const workspace = await temporaryDirectory(t, { prefix: 'log-open' }), port = await freePort();
   const panel = createServer({ repo: root, workspace, port, developerMode: true });
   onTeardown(t, () => panel.close());
-  panel.panel.remoteUpdates.git = async () => ({ code: 1, output: '' });
   await new Promise<void>(resolve => panel.server.listen(port, '127.0.0.1', resolve));
     await withBrowser(async ({ navigate, evaluate }) => {
       await navigate(panel.url, `!!document.querySelector('#jobs')`);
@@ -61,7 +59,7 @@ test('a job log filled while its card or the console is closed opens at its late
         const { followLog } = await import('/design-system/enhancers/job-log.js');
         const console = document.createElement('section');
         console.id = 'hidden-console'; console.hidden = true;
-        console.innerHTML = '<details id="closed-job" open><summary>output</summary><div class="ds-copy-block"><pre class="log" style="height:120px;overflow:auto"></pre></div></details>';
+        console.innerHTML = '<details id="closed-job" open><summary>Output</summary><div class="ds-copy-block"><pre class="log" style="height:120px;overflow:auto"></pre></div></details>';
         document.body.append(console);
         window.closedLog = followLog(console.querySelector('pre'));
         closedLog.toEnd();

@@ -20,7 +20,6 @@ test('Build uses the fresh receipt on the first press after a passive read fails
   const server = createServer({ repo, workspace, port: await freePort() });
   server.panel.packagers = { found: [{ dir: repo, packager }], problems: [] };
   server.panel.publishers = { found: [], problems: [] };
-  server.panel.remoteUpdates.git = async () => ({ code: 1, output: '' });
   await new Promise<void>(r => server.server.listen(server.port, '127.0.0.1', r));
   onTeardown(t, () => server.close());
   const id = 'receipt-refresh', client = runSettingsClient(server.url);

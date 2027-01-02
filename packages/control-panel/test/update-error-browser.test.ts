@@ -21,7 +21,6 @@ const failed = { kind: 'update', state: 'failed', error: 'Workspace updated; cor
 test('failed Update uses the shared error dialog with the full clipboard diagnostics and explicit Retry and Close', { skip: !process.env.XRB_TEST_BROWSER, timeout: BROWSER_STARTUP_MS + 60_000 }, async t => {
   const root = await temporaryDirectory(t, { prefix: 'update-error' });
   const app = createServer({ repo: path.join(root, 'core'), workspace: path.join(root, 'workspace'), port: await freePort() });
-  app.panel.remoteUpdates.git = async () => ({ code: 1, output: '' });
   await new Promise<void>(resolve => app.server.listen(app.port, '127.0.0.1', resolve));
   onTeardown(t, () => app.close());
   await withBrowser(async ({ navigate, evaluate, send }) => {
@@ -89,7 +88,6 @@ test('failed Update uses the shared error dialog with the full clipboard diagnos
 for (const holdStart of [false, true]) test(`dismissing Update Retry during a stalled ${holdStart ? 'start response' : 'status read'} releases queued errors`, { skip: !process.env.XRB_TEST_BROWSER, timeout: BROWSER_STARTUP_MS + 60_000 }, async t => {
   const root = await temporaryDirectory(t, { prefix: 'update-retry-queue' });
   const app = createServer({ repo: path.join(root, 'core'), workspace: path.join(root, 'workspace'), port: await freePort() });
-  app.panel.remoteUpdates.git = async () => ({ code: 1, output: '' });
   await new Promise<void>(resolve => app.server.listen(app.port, '127.0.0.1', resolve));
   onTeardown(t, () => app.close());
   const progress = '[data-ds-rebuild-dialog][open]';
@@ -152,7 +150,6 @@ for (const outcome of ['job failed', 'start refused', 'dismissed before refusal'
     await fs.writeFile(path.join(project, 'dist/index.html'), '<title>Fixture app</title>');
   }
   const app = createServer({ repo: withRun ? path.resolve(import.meta.dirname, '../../..') : path.join(root, 'core'), workspace, port: await freePort() });
-  app.panel.remoteUpdates.git = async () => ({ code: 1, output: '' });
   await new Promise<void>(resolve => app.server.listen(app.port, '127.0.0.1', resolve));
   onTeardown(t, () => app.close());
   const checklist = '[data-desktop-setup][open]', progress = '[data-ds-rebuild-dialog][open]';

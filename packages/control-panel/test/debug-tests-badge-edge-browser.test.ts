@@ -63,7 +63,8 @@ test('Debug Tests: a part\'s Running and Done badges share one right edge, a row
       await evaluate(`new Promise(done => requestAnimationFrame(() => requestAnimationFrame(done)))`);
       assert.equal(await evaluate('innerWidth'), width);
       const { checks, rows } = await evaluate(LAYOUT) as { checks: { label: string; right: number }[]; rows: PartRow[] };
-      assert.deepEqual(checks.map(check => check.label), ['Disconnected'], `${width} px: Prerequisites shows the headset's state`);
+      // A page opened during a run reads no Prerequisites: the rows above the Quest's keep their names and Refreshing.
+      assert.equal(checks.at(-1)?.label, 'Disconnected', `${width} px: Prerequisites shows the headset's state`);
       const edge = checks[0].right;
       assert.deepEqual(rows.map(row => [row.label, row.end.split(' ')[0]]), [['All steps', 'badge'], [spec!.parts[0].name, 'badge'], [spec!.parts[1].name, 'badge'], [spec!.parts[2].name, 'text']], `${width} px: All steps running, the first part done, the second running`);
       // A part is a button whose 1 px frame lights on hover; the badge ends a row's right space (12 px) inside it.
@@ -71,6 +72,7 @@ test('Debug Tests: a part\'s Running and Done badges share one right edge, a row
       assert.deepEqual(badges.map(row => row.end), ['badge Running', 'badge Done', 'badge Running']);
       for (const row of badges) assert.ok(Math.abs(row.rowRight - 12 - row.endRight) <= 0.5, `${width} px: ${row.end} ends 12 px inside its row (${row.endRight} against ${row.rowRight})`);
       assert.equal(new Set(badges.map(row => row.endRight)).size, 1, `${width} px: the badges share their right edge`);
+      assert.ok(Math.abs(edge - badges[0].endRight) <= 0.5, `${width} px: Prerequisites ends where Tests and Results end (${edge} against ${badges[0].endRight})`);
       const parts = rows.slice(1);
       assert.equal(new Set(parts.map(row => row.leadLeft)).size, 1, `${width} px: the step numbers stay in one column`);
       assert.equal(new Set(parts.map(row => row.nameLeft)).size, 1, `${width} px: the step names stay in one column`);

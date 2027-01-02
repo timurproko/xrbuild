@@ -1,0 +1,12 @@
+Voice Assistant third-party notices
+
+FunctionGemma is a Gemma model from Google LLC. Gemma is a trademark of Google LLC.
+Gemma is provided under and subject to the Gemma Terms of Use found at gemma.ai/resources/terms.
+Gemma is subject to the use restrictions in section 3.2 of those terms. The Gemma Terms of Use and Gemma Prohibited Use Policy accompany this notice.
+
+Transformers.js is distributed by Hugging Face under the Apache License 2.0.
+TinyASR and TinyLID are distributed by Telegram under the Apache License 2.0.
+ONNX Runtime Web is distributed by Microsoft under the MIT License.
+Silero VAD is distributed by the Silero Team under the MIT License.
+
+The accompanying licence files contain the applicable terms and copyright notices.

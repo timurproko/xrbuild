@@ -4,11 +4,39 @@ import path from 'node:path';
 import { test } from 'node:test';
 import { APPEARANCE, LIVE_STEPS, VOICE_STEPS } from '@xr-build/pc-checks/engine';
 import { REPO } from '../src/env.ts';
-import { testDialogMessage } from '../ui/features/debug/test-message.ts';
+import { asksToAct, testDialogMessage, testProblem } from '../ui/features/debug/test-message.ts';
 
-test('Debug Tests shows a short recovery for a package conflict and an unknown error', () => {
-  assert.equal(testDialogMessage('POST /api/projects/example/package answered 409: The workspace packages no longer match its lockfile, so plugin packagers may not load. Press Rebuild to install them.', true, false), 'Choose Rebuild');
-  assert.equal(testDialogMessage('An unexpected failure with private diagnostic details', true, false), 'See the log for details');
+test('Debug Tests says what broke in one short line and what to do about it apart, for a package conflict and an unknown error', () => {
+  const conflict = 'POST /api/projects/example/package answered 409: The workspace packages no longer match its lockfile, so plugin packagers may not load. Press Rebuild to install them.';
+  assert.equal(testDialogMessage(conflict, true, false), 'The workspace packages are out of date');
+  assert.equal(testProblem(conflict).fix, 'Choose Rebuild, then start again.');
+  assert.deepEqual(testProblem('An unexpected failure with private diagnostic details'), { what: 'The test could not continue', fix: 'See the log for details.' });
+});
+
+test('every engine state that once showed "Test in progress" or "Running" now has its own status', () => {
+  const says = (text: string) => testDialogMessage(text, false, false);
+  assert.equal(says('Put on the headset for the package checks.'), 'Put on the headset');
+  assert.equal(says('Leave the headset off. Checking the embedded server after 10 minutes.'), 'Leave the headset off for 10 minutes');
+  assert.equal(says('Cable · XR Build Dev · Dev server: starting. Leave the headset off until asked.'), 'Leave the headset off until asked');
+  assert.equal(says('Cable · XR Build Dev: holding MR for 8 s.'), 'Holding MR for 8 s');
+  assert.equal(says('Waiting for hand tracking: Building TensorRT engines (1 of 2), 40 s'), 'Waiting for hand tracking to start');
+  assert.equal(says('No hand seen yet. Hold one hand in front of the cameras and keep it moving.'), 'No hand seen yet');
+  assert.equal(says('Open app on desktop.'), 'Opening the app');
+  assert.equal(says('Each connected monitor in turn on desktop. Moving the app to monitor 2 of 3.'), 'Moving the app to monitor 2 of 3');
+  assert.equal(says('Stopped.'), 'Stopped');
+});
+
+test('a failure names what broke for the status line, and a browser view not seen no longer says to put on the headset', () => {
+  assert.equal(testDialogMessage('First launch: the app did not draw on the Quest within 90 s.', true, false), 'The app did not draw on the headset');
+  assert.equal(testDialogMessage('Browser: the view was not confirmed.', true, false), 'The browser view was not confirmed');
+  assert.equal(testProblem('Browser: the view was not confirmed.').fix, 'Check the app in the browser window.');
+  assert.equal(testDialogMessage('Hand tracking did not start within 6 minutes. Its last status: off', true, false), 'No hand tracking yet');
+  assert.equal(testDialogMessage('App launch on desktop failed: Stop while launching: the app started after Stop.', true, false), 'The app started after Stop');
+});
+
+test('a status asks the person to act only when it says what to do or asks a question', () => {
+  for (const act of ['Put on the headset', 'Take off the headset and wait for a dark screen', 'Keep one hand moving in view', 'Can you see the room and your hands?']) assert.ok(asksToAct(act), act);
+  for (const wait of ['Opening the app', 'Reading the results', 'Leave the headset off for 10 minutes', 'Running']) assert.ok(!asksToAct(wait), wait);
 });
 
 // The captain met "Choose what you see" above Yes, No and Did not look, and above Reference seen and Reference unavailable:
@@ -46,9 +74,8 @@ test('every Debug test question reaches the dialog in short words of its own, ne
   assert.equal(testDialogMessage('A question no copy names, with two parts. Is it shown?', false, true), 'A question no copy names, with two parts. Is it shown?');
 });
 
-test('unknown headset preparation failures name the step and first sentence without paths', () => {
-  assert.equal(testDialogMessage('Headset package did not finish: Project settings changed during Build. Review them and try again.', true, false, 1), 'Package build failed: Project settings changed during Build. See log');
-  assert.equal(testDialogMessage('Headset package did not finish: Tool failed at C:/Users/Example/secret. Retry.', true, false, 1), 'Package build failed: Tool failed at [path]. See log');
-  assert.equal(testDialogMessage('POST /api/projects/sample/package answered 502: Packaging operation ended without a result. Retry.', true, false, 1), 'Package build failed: Packaging operation ended without a result. See log');
-  assert.equal(testDialogMessage('', true, false, 1), 'Could not build the headset package');
+test('the test window names no preparation step: a build runs under Prerequisites, so an unknown failure says to see the log', () => {
+  assert.equal(testProblem('Headset package did not finish: Project settings changed during Build. Review them and try again.').fix, 'See the log for details.');
+  assert.equal(testProblem('POST /api/projects/sample/package answered 502: Packaging operation ended without a result. Retry.').fix, 'See the log for details.');
+  assert.equal(testDialogMessage('Starting the test.', false, false), 'Starting the test');
 });

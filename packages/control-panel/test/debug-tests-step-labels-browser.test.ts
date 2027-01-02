@@ -17,7 +17,7 @@ import { BROWSER_STARTUP_MS } from './browser-launch.ts';
 
 const LIST = `document.querySelector('[aria-label="Test steps"]')`;
 const LABELS = `Object.fromEntries([...${LIST}.querySelectorAll('button')].map(b => [b.getAttribute('aria-label'), b.querySelector('.state')?.textContent ?? '']))`;
-const FOVEATION = 'Foveation 0 at startup, then 1 and 0 while running';
+const LIVE = 'Anti-aliasing and Render scale while running';
 
 test('Debug Tests shows every step\'s latest result whichever step is selected, after a reload, and not once deleted', { skip: !process.env.XRB_TEST_BROWSER, timeout: BROWSER_STARTUP_MS + 60000 }, async t => {
   const workspace = await temporaryDirectory(t, { prefix: 'debug-tests-step-labels' }), diagnosticsDir = path.join(workspace, 'diagnostics');
@@ -26,7 +26,7 @@ test('Debug Tests shows every step\'s latest result whichever step is selected, 
   const archive = new TestArchive(diagnosticsDir), ids: string[] = [];
   let start = Date.now() - 3600000;
   for (const [part, outcome, current, completed, steps] of [['all', 'failed', 'aa-off', ['auto', 'aa-on'], { auto: 'recorded', 'aa-on': 'recorded', 'aa-off': 'failed' }],
-    ['scale-150', 'stopped', 'scale-150', [], { 'scale-150': 'stopped' }], ['foveation-live', 'recorded', 'foveation-live', ['foveation-live'], { 'foveation-live': 'recorded' }]] as const) {
+    ['scale-150', 'stopped', 'scale-150', [], { 'scale-150': 'stopped' }], ['live-layer', 'recorded', 'live-layer', ['live-layer'], { 'live-layer': 'recorded' }]] as const) {
     const run: CheckRun = { id: randomUUID(), check: 'render', part, platform: 'headset', app: 'bundled:ui-kit', build: 'unavailable', start: start += 600000,
       status: 'Running', outcome, current, completed: [...completed], steps: { ...steps }, instruction: '', attempt: 1, prompt: null, files: [] };
     await archive.begin(run); await archive.finish({ ...run, status: 'Done' }, [], []);
@@ -42,10 +42,9 @@ test('Debug Tests shows every step\'s latest result whichever step is selected, 
       for (const end = Date.now() + 10000; Date.now() < end; await sleep(50)) if (JSON.stringify(seen = await evaluate(LABELS)) === JSON.stringify(expected)) return;
       assert.deepEqual(seen, expected, what);
     };
-    const saved = { 'All steps': 'Failed', Defaults: 'Done', 'Anti-aliasing On': 'Done', 'Anti-aliasing Off': 'Failed', 'Render scale 150%': 'Stopped', [FOVEATION]: 'Done',
-      'Foveation 1': '', 'Foveation 0, then 1 · Anti-aliasing Off': '', 'Foveation 0, then 1 · Anti-aliasing On, layer without depth': '', 'Anti-aliasing and Render scale while running': '' };
+    const saved = { 'All steps': 'Failed', Defaults: 'Done', 'Anti-aliasing On': 'Done', 'Anti-aliasing Off': 'Failed', 'Render scale 150%': 'Stopped', [LIVE]: 'Done' };
     await navigate(`${panel.url}debug/?visit=1#test`, `!!${LIST}?.querySelector('button[aria-label="Defaults"]')`);
-    for (const step of [FOVEATION, 'Render scale 150%', 'All steps']) {
+    for (const step of [LIVE, 'Render scale 150%', 'All steps']) {
       await evaluate(`${LIST}.querySelector('button[aria-label=${JSON.stringify(step)}]').click()`);
       await until(saved, `with ${step} selected, every step shows its latest result`);
     }
@@ -55,6 +54,6 @@ test('Debug Tests shows every step\'s latest result whichever step is selected, 
     const deleted = await evaluate(`fetch('/api/debug/tests/delete', { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ run: ${JSON.stringify(ids[2])} }) }).then(r => r.status)`);
     assert.equal(deleted, 200);
     await evaluate(`window.dispatchEvent(new Event('debug-test-changed'))`);
-    await until({ ...saved, [FOVEATION]: '' }, 'a deleted result takes its label away');
+    await until({ ...saved, [LIVE]: '' }, 'a deleted result takes its label away');
   });
 });
