@@ -102,25 +102,17 @@ Library read/rename/range/delete operations SHALL require authenticated same-ori
 - **WHEN** another client changes metadata after the first client's read
 - **THEN** the first client's stale edit conflicts instead of silently overwriting the newer value
 
-### Requirement: Flat single-selection Recordings console
+### Requirement: Media-card Recordings drawer
 
-Recordings SHALL open the existing console from a reorderable status-bar tab beside Jobs, Logs and Debug. Its idle empty state SHALL be exactly No recordings yet. Each take SHALL be one line in the Builds list's title style: an inline-editable name, then its time range and any validated kind summary, joined by dots in regular mono text. Selection SHALL be singular, with no row disclosure, extra detail component, status chips or track chooser; a take's only buttons SHALL be Rename and Delete.
+The Recordings drawer SHALL show photos, videos and Hands takes as one media card each, with the picture edge-to-edge, name and platform in the details row, and kind/stereo marks together at the upper right. Names SHALL truncate with an ellipsis. A selected recording SHALL retain its visible selection edge; opening a card SHALL open the shared viewer. The drawer SHALL provide its supported platform and format filters, newest first, and use the drawer panel as its only scroller.
 
-#### Scenario: Modified or keyboard selection
-- **WHEN** the person selects another recording with modifiers or the keyboard
-- **THEN** only that item is selected and becomes the single transport target
+#### Scenario: Select a recording
+- **WHEN** a person opens a recording and then closes its viewer
+- **THEN** that card remains visibly selected, and the drawer scrolls as one panel
 
-#### Scenario: Empty library
-- **WHEN** no saved recordings exist and no capture/finalization is active
-- **THEN** the drawer body shows only the standard centered plain No recordings yet. note, with no transport controls
-
-#### Scenario: Mouse and Hands presence
-- **WHEN** a new saved clip has validated Mouse or Hands summary metadata
-- **THEN** the take's line shows its kinds after its range without adding components or changing selection or transport behavior
-
-#### Scenario: Long name in a narrow drawer
-- **WHEN** a take's line is wider than the drawer
-- **THEN** the name shortens with an ellipsis while the range, kinds and buttons stay whole on the same line
+#### Scenario: Unreadable photo
+- **WHEN** a listed photo cannot be read
+- **THEN** its card says Cannot be shown and retains its kind mark
 
 ### Requirement: Existing inline rename behavior
 
@@ -150,33 +142,25 @@ Each take's Delete button SHALL have tooltip Delete and an accessible name ident
 - **WHEN** selection, playback or metadata changes while confirmation is open
 - **THEN** the operation deletes only the take it named or nothing, and cannot silently overwrite newer state
 
-### Requirement: One fixed range transport
+### Requirement: Recording controls live in the viewer
 
-A nonempty library or active capture SHALL have one transport in the drawer header after the Recordings title, keeping the header as tall as other console tabs' headers. Play and Stop SHALL be icon buttons in the run-control style with tooltips Play and Stop. Idle position/In/Out/time SHALL retain non-destructive ordered range edits. Capture SHALL instead show a red head and current/max with no In/Out or seeking. Only the list SHALL scroll.
+The drawer SHALL not contain a fixed playback transport. Opening a Hands take SHALL show its playback position, In and Out handles, time, Play and Repeat controls in the shared viewer; trim changes SHALL persist as non-destructive ordered range edits without rewriting raw samples. During capture, the capture control SHALL show its recording state and elapsed time, not substitute a playback transport.
 
-#### Scenario: Range changes
-- **WHEN** the person adjusts In or Out to a valid ordered idle range
-- **THEN** it persists without rewriting raw samples
+#### Scenario: Trim and play a Hands take
+- **WHEN** a person changes a take's In or Out and plays it
+- **THEN** the viewer plays from In through Out, stopping or repeating according to Repeat
 
-#### Scenario: Long list scrolls
-- **WHEN** list content exceeds the resized drawer height
-- **THEN** toolbar and transport remain visible while only the body scrolls
+### Requirement: Local viewer playback does not replay into an app
 
-#### Scenario: Capture into an empty library
-- **WHEN** a real take is recording or saving with no saved entries
-- **THEN** the same live transport is visible without adding a player or changing the viewport
+Hands takes SHALL play locally in the Recordings viewer, using the current supported hand processing, and SHALL NOT send recorded input into a running app. Photos SHALL display in the viewer with Left, Right and Compare controls when stereo; video clips SHALL play in the viewer without stereo controls. The viewer SHALL provide Previous and Next navigation, a More options menu, and the supported save actions for each format.
 
-#### Scenario: Narrow drawer header
-- **WHEN** the drawer is narrow
-- **THEN** the position slider shrinks so the transport stops short of the header's own actions
+#### Scenario: Open a video clip
+- **WHEN** a person opens a video recording
+- **THEN** it plays in the shared viewer and its menu offers one Save… command
 
-### Requirement: Honest staged playback availability
-
-Play and Stop SHALL remain unavailable in this delivery without a substitute visible explanation beyond their Play and Stop tooltips. Hands playback and managed-app playback SHALL be separate changes. No separate player, viewport changes, layer chooser, automatic hardware acquisition or recorded-profile application SHALL stand in for missing current-target recorded input.
-
-#### Scenario: Selected saved item
-- **WHEN** a clip is selected but no recorded-input adapter exists
-- **THEN** range editing works but Play cannot claim to feed a target or show Playing
+#### Scenario: Open a Hands take
+- **WHEN** a person opens a Hands take
+- **THEN** its skeleton plays locally and no running app receives input
 
 ### Requirement: Local privacy and retained compatibility
 
@@ -298,17 +282,21 @@ The recorder SHALL accept verified raw provider publications produced by its own
 - **WHEN** a supported hand track reports a non-raw stage or an unrecognized fidelity
 - **THEN** playback refuses it rather than processing it as captured raw input
 
-### Requirement: Distinct position, trim and name interactions
+### Requirement: Viewer timeline and recording actions
 
-The Recordings header transport SHALL use the standard slider thumb for position and vertical In and Out handles centered across the same track line, with labels centered above them. The two marks SHALL identify the playable span without horizontal arms or a separate range bar. Position and trim SHALL remain independently operable at coincident positions. Hovering or focusing a take SHALL only reveal its Rename and Delete buttons, as on a Builds row, leaving the row's look unchanged.
+The Hands viewer SHALL show position and adjustable In/Out handles on one timeline, with seeking and trimming independently operable at coincident positions. Its one-line header SHALL identify the recording and platform and show applicable eye controls and actions. Card context actions SHALL provide recording management actions. More options SHALL offer Save… for video and single-image photos, or Save left eye… and Save right eye… for stereo photos, using the system dialog where supported.
 
-#### Scenario: Seek or trim at the same position
-- **WHEN** the playhead coincides with In or Out and the person operates one control using the pointer or keyboard
-- **THEN** seeking changes position without editing the saved range, and trimming changes the selected boundary without activating another control
+#### Scenario: Save a recording
+- **WHEN** a person chooses a save action and accepts the system dialog
+- **THEN** the selected recording or eye is saved under the offered name; where no save dialog exists, it downloads under that name
 
-#### Scenario: Take hover and explicit rename
-- **WHEN** the person hovers over a take, then uses its Rename button
-- **THEN** hover shows the Rename and Delete buttons without changing the row's background or text, an edit-field treatment or a name tooltip, and only Rename opens the shared name editor
+#### Scenario: Cancel save
+- **WHEN** a person cancels the save dialog
+- **THEN** nothing is saved
+
+#### Scenario: Seek and trim at a shared position
+- **WHEN** the playhead coincides with In or Out and a person operates one control
+- **THEN** seeking changes position without changing the saved range, while trimming changes only the chosen boundary
 
 ### Requirement: New recordings live in the user profile folder
 
@@ -320,7 +308,7 @@ New photos and Hands takes SHALL be written under the user profile's `.xrbuild/r
 
 ### Requirement: One Recordings drawer
 
-The Recordings drawer SHALL list photos, videos and Hands takes newest first with platform and format filters, show each take's recording platform, and open a take without sending it to a running app. Nothing in the panel SHALL send a take into a running app; replay SHALL start only through the Recorder's own requests.
+The Recordings drawer SHALL list photos, videos and Hands takes newest first with platform and format filters, show each recording's platform, and open it in the shared viewer. Video clips SHALL show their duration. Nothing in the panel SHALL send a Hands take into a running app; its playback SHALL remain local to the viewer.
 
 #### Scenario: Open a take
 - **WHEN** a person opens a Hands tile
