@@ -8,7 +8,7 @@ import { createHardwareTheme } from './hardware-theme.ts';
 /** Visual roles are deliberately independent of target bounds and interaction tuning. */
 export const visualRoles = [
   'board', 'buttonPill', 'buttonRound', 'buttonWellPill', 'buttonWellRound',
-  'switchTrack', 'switchKnob', 'segmentWell', 'segmentCap', 'sliderTrack', 'sliderFill',
+  'switchTrack', 'switchKnob', 'segmentWell', 'segmentCap', 'fieldWell', 'sliderTrack', 'sliderFill',
   'sliderHandle', 'sliderGrip', 'sliderDetent', 'dialWell', 'dialKnob', 'dialPointer', 'dialTick',
   'robotHead', 'robotSocket', 'robotEye', 'robotNose', 'robotAntenna', 'robotTip', 'robotEar',
   'trackballRing', 'trackballShell', 'dialogPane', 'dialogFilm', 'glassEdge', 'label', 'icon', 'touchCursor',

@@ -1,5 +1,5 @@
 import type * as THREE from 'three';
-import { answerEyeRequest, refuseEyeCapture, sayRoomShows } from './xr-eye-capture.ts';
+import { answerEyeRequest, refuseEyeCapture, sayRoomShows, type EyeBackdrop } from './xr-eye-capture.ts';
 
 const href = () => typeof location === 'undefined' ? '' : location.href;
 
@@ -14,6 +14,8 @@ export interface EyeStillContext {
   passthroughBackground: boolean;
   clipping: THREE.Plane[];
   renderScale: number;
+  /** the Environment the frame just drew behind the app, for each eye */
+  backdrop?: EyeBackdrop;
 }
 
 /**
@@ -47,7 +49,7 @@ export class EyeStill {
     this.pending = null; this.answered = requestId;
     const c = this.context();
     if (c.mixed && c.passthroughBackground && !c.opaque) { void sayRoomShows(href(), requestId); return; }
-    answerEyeRequest({ renderer: c.renderer, scene, href: href(), requestId, clipping: c.clipping, renderScale: c.renderScale,
+    answerEyeRequest({ renderer: c.renderer, scene, href: href(), requestId, clipping: c.clipping, renderScale: c.renderScale, backdrop: c.backdrop,
       markers: typeof document !== 'undefined' && !!document.querySelector('meta[name="app-xr-eye-markers"]') });
   }
 }

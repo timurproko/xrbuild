@@ -589,9 +589,11 @@ test('control-panel selection has no smoke list', () => {
 
 const workflowHome = process.env.XRB_WORKFLOW_HOME;
 
+// Every CI job that runs this file provides the planner, so there a missing checkout fails rather than passing unseen.
 test('the shared planner keeps checks and chooses only suites whose tests are reached', {
-  skip: !workflowHome && 'requires the shared planner checkout provided by Node CI',
+  skip: !workflowHome && !process.env.CI && 'requires the shared planner checkout in XRB_WORKFLOW_HOME, which CI provides',
 }, async () => {
+  assert.ok(workflowHome, 'CI runs this test with the shared planner checkout in XRB_WORKFLOW_HOME');
   const { planCi } = await import(pathToFileURL(path.resolve(workflowHome, 'scripts/ci-plan-core.mjs')).href);
   const toolTest = 'tools/pr-automation/ci-policy.test.mjs';
   const nodeTest = 'packages/runtime/test/ai-client.test.ts';
@@ -612,9 +614,13 @@ test('the shared planner keeps checks and chooses only suites whose tests are re
     assert.equal(first.mode, 'reached', file);
     assert.deepEqual(running(first), checks, file);
   }
-  for (const file of [toolTest, nodeTest, nodeSource]) {
+  for (const file of [nodeTest, nodeSource]) {
     assert.deepEqual(running(plan([file])), ['names', 'node', 'public-build'], file);
   }
+  // A folder-reading test Node tests no longer covers runs in Name guard, which runs on every pull request.
+  assert.deepEqual(running(plan([toolTest])), checks, toolTest);
+  const nameGuardRuns = job('names').split('\n').filter(line => line.startsWith('      - run: node tools/test-runner/run.mjs -- ')).flatMap(line => line.split(' '));
+  assert.ok(nameGuardRuns.includes(toolTest), `Name guard runs ${toolTest}`);
   for (const file of embeddedTests) {
     assert.deepEqual(running(plan([file])), ['embedded', 'names', 'public-build'], file);
   }

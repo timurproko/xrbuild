@@ -5,7 +5,7 @@ import { accentThemeFor, COLORS, type Control, type Dial as DialObject, type Dia
 import { UiKitThemeProvider, Label, type UiKitThemeSelection } from '@app/ui-components';
 import { useVoiceAction, useVoiceScene } from '../react.tsx';
 import { VoiceButton, VoiceDial, VoiceDialog, VoiceSegmented, VoiceSlider, VoiceSwitch, VoiceTrackball } from '../adapters/ui-kit.tsx';
-import { SpeechPanel } from './speech-panel.tsx';
+import { VoicePill } from '../pill/voice-pill.tsx';
 import { START_OVER, sceneSpec, type SceneId } from './spec.ts';
 
 const design = sceneSpec('design'), review = sceneSpec('review');
@@ -25,13 +25,13 @@ const FIRST: Picked = { color: String(spec(design, 'color').initial), size: Numb
  * Controls are written in the spec's order, the order they are declared to the assistant in, whatever cell they stand in.
  */
 const COLUMN = [-0.13, 0.04, 0.17] as const;
-const ROW = { title: 0.127, summary: 0.104, flat: 0.054, round: -0.041, actions: -0.121 } as const;
+const ROW = { title: 0.127, summary: 0.104, flat: 0.054, round: -0.041, actions: -0.121, pill: -0.15 } as const;
 const FLAT_TITLE = 0.031, ROUND_TITLE = 0.046;
 /**
  * The grid and the speech lines under it, as one block: its half extents, the height its centre sits below the grid's, and the
  * space kept clear at the window's edges. The block is moved up by that height so it scales about its own centre.
  */
-const HALF = { width: 0.211, height: 0.178 }, CENTER = -0.0395, EDGE = 0.02;
+const HALF = { width: 0.211, height: 0.21 }, CENTER = -0.056, EDGE = 0.02;
 const quiet = (control: Control) => { control.status.visible = false; };
 
 export interface TestSceneProps { theme?: UiKitThemeSelection; accentColor?: string }
@@ -108,7 +108,7 @@ function TestContent() {
         <VoiceButton voiceId="order" voiceAliases={aliases('order')} title="Order" text="Order" shape="pill" compact position={[COLUMN[2], ROW.actions, 0]} onClick={event => confirmation.current?.open(event.source as 'hand' | 'mouse')} />
         <VoiceDialog voiceId="confirmation" voiceAliases={aliases('confirmation')} title="Order placed" text="Thank you. Your gift is on its way." ref={confirmation} />
       </group>}
-      <SpeechPanel />
+      <VoicePill position={[0, ROW.pill, 0]} />
     </FitShown>
   </>;
 }

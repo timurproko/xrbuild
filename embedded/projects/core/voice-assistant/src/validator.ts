@@ -19,25 +19,26 @@ export function checkCalls(calls: readonly RawCall[], registry: VoiceRegistry): 
   const visible = registry.allControls().filter(control => control.read().visible);
   const refuse = (call: RawCall, code: RefusalCode, reason: string) => refused.push({ call, code, reason });
 
-  const find = (call: RawCall, kind: VoiceControl['kind']): Found => {
+  const find = (call: RawCall, kinds: readonly VoiceControl['kind'][]): Found => {
+    const kind = kinds[0], fits = (control: VoiceControl) => kinds.includes(control.kind);
     const ref = call.args.control;
-    const pool = visible.filter(control => control.kind === kind);
+    const pool = visible.filter(fits);
     if (!named(ref)) return { refusal: { call, code: 'missing-argument', reason: 'No control was named' } };
     const word = normalize(ref);
     if (word === POINTER_WORD || word === 'hovered') {
       const hovered = visible.find(control => control.read().hover);
       if (!hovered) return { refusal: { call, code: 'unknown-control', reason: 'Nothing is under the pointer' } };
-      return hovered.kind === kind ? { control: hovered } : { refusal: { call, code: 'wrong-kind', reason: `${hovered.label} is a ${hovered.kind}, which ${call.name} does not work on` } };
+      return fits(hovered) ? { control: hovered } : { refusal: { call, code: 'wrong-kind', reason: `${hovered.label} is a ${hovered.kind}, which ${call.name} does not work on` } };
     }
     if (word === RECENT_WORD || word === 'recent' || word === 'it') {
       const recent = registry.recent ? visible.find(control => control.id === registry.recent) : undefined;
       if (!recent) return { refusal: { call, code: 'unknown-control', reason: 'Nothing was changed yet' } };
-      return recent.kind === kind ? { control: recent } : { refusal: { call, code: 'wrong-kind', reason: `${recent.label} is a ${recent.kind}, which ${call.name} does not work on` } };
+      return fits(recent) ? { control: recent } : { refusal: { call, code: 'wrong-kind', reason: `${recent.label} is a ${recent.kind}, which ${call.name} does not work on` } };
     }
     const exact = registry.control(ref);
     if (exact) {
       if (!exact.read().visible) return { refusal: { call, code: 'not-visible', reason: `${exact.label} is not on screen` } };
-      return exact.kind === kind ? { control: exact } : { refusal: { call, code: 'wrong-kind', reason: `${exact.label} is a ${exact.kind}, which ${call.name} does not work on` } };
+      return fits(exact) ? { control: exact } : { refusal: { call, code: 'wrong-kind', reason: `${exact.label} is a ${exact.kind}, which ${call.name} does not work on` } };
     }
     const byName = pool.filter(control => [control.id, control.label, ...(control.aliases ?? [])].some(name => normalize(name) === word));
     const loose = byName.length ? byName : pool.filter(control => [control.label, ...(control.aliases ?? [])].some(name => normalize(name).includes(word) || word.includes(normalize(name))));
@@ -66,7 +67,7 @@ export function checkCalls(calls: readonly RawCall[], registry: VoiceRegistry): 
     if (custom) return customAction(call, custom);
     const kind = FUNCTION_KIND[name];
     if (!kind) return refuse(call, 'unknown-function', `"${name}" is not something this app understands`);
-    let found = find(call, kind);
+    let found = find(call, Array.isArray(kind) ? kind : [kind]);
     // A choice named only by its option ("gold"), or by the wrong choice, is the choice that offers that option, when exactly one does.
     if (name === 'choose') {
       const picked = 'control' in found ? found.control : undefined;
@@ -82,7 +83,12 @@ export function checkCalls(calls: readonly RawCall[], registry: VoiceRegistry): 
     if (!state) return;
     const push = (action: ControlAction) => actions.push({ kind: 'control', control, action, call });
     switch (name) {
-      case 'press': return push({ type: 'activate' });
+      case 'press': {
+        // A button that moves the app on needs every required text field filled: what is missing is said, and the fields are marked.
+        const missing = control.submit ? visible.filter(field => field.kind === 'text' && field.required && field.read().enabled && !String(field.read().value ?? '').trim()) : [];
+        if (missing.length) { refused.push({ call, code: 'missing-required', reason: `${missing.map(field => field.label).join(' and ')} ${missing.length > 1 ? 'are' : 'is'} needed`, missing: missing.map(field => field.id) }); return; }
+        return push({ type: 'activate' });
+      }
       case 'open': return push({ type: 'open' });
       case 'close': return push({ type: 'close' });
       case 'switch': {
@@ -98,6 +104,7 @@ export function checkCalls(calls: readonly RawCall[], registry: VoiceRegistry): 
       }
       case 'fill': {
         const text = call.args.text;
+        if (text === '' && call.args.clear === true) return push({ type: 'fill', text: '' });
         if (typeof text !== 'string' || !text.trim()) return refuse(call, 'missing-argument', 'There was nothing to write');
         return push({ type: 'fill', text: text.trim() });
       }
@@ -168,6 +175,6 @@ export function describe(action: CheckedAction): string {
     case 'toggle': return `Turn ${control.label} ${what.on ? 'on' : 'off'}`;
     case 'choose': return `${control.label}: ${control.options?.find(option => option.value === what.option)?.label ?? what.option}`;
     case 'set': return `${control.label}: ${what.value}${control.range?.unit ? ` ${control.range.unit}` : ''}`;
-    case 'fill': return `Write "${what.text}" in ${control.label}`;
+    case 'fill': return what.text ? `Write "${what.text}" in ${control.label}` : `Clear ${control.label}`;
   }
 }

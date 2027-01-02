@@ -33,9 +33,9 @@ export async function closeRunningApp(run, step, why) {
 }
 
 /** The kept Camera recording Prerequisites found at Play, which a replay test reads: its folder, files and bytes. */
-export function keptRecording(run, options) {
+export function keptRecording(run, options, quiet = false) {
   const folder = options.prepared?.recording;
   if (!folder || !fs.existsSync(folder)) throw new Error('No Camera recording is kept. Run Camera recording, then run this again.');
-  run.note(`Recording: ${folder}, from the newest Camera recording.`);
+  if (!quiet) run.note(`Recording: ${folder}, from the newest Camera recording.`);
   return { folder, ...folderSize(folder) };
 }

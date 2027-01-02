@@ -34,10 +34,21 @@ export function rebuildNeeded(host) {
   return null;
 }
 
-/** The replay commands, and sweep's --latency-variants option, that the usage `pnpm bench:hands` prints names. */
+export const BENCH_COMMAND_LABELS = { turn:'turn command', fresh:'fresh command', sweep:'sweep command', latencyVariants:'sweep --latency-variants option', turnCases:'bounded turn cases', sweepCases:'bounded sweep variants', turnReport:'turn-report command', sweepReport:'sweep-report command' };
+
 export function benchCommands(lines) {
-  const has = name => lines.some(line => new RegExp(`^\\s*${name}\\s`).test(line));
-  return { turn: has('turn'), fresh: has('fresh'), sweep: has('sweep'), latencyVariants: lines.some(line => /^\s*sweep\s.*--latency-variants/.test(line)) };
+  const start = name => lines.findIndex(line => line.trim().split(/\s+/, 1)[0] === name);
+  const usage = name => {
+    const at = start(name);
+    if (at < 0) return '';
+    const end = lines.findIndex((line, i) => i > at && /^\s{0,2}\S/.test(line));
+    return lines.slice(at, end < 0 ? undefined : end).join(' ');
+  };
+  const turn = usage('turn'), sweep = usage('sweep');
+  return { turn: !!turn, fresh: start('fresh') >= 0, sweep: !!sweep, latencyVariants: sweep.includes('--latency-variants'),
+    turnCases: turn.includes('--wait on|off') && turn.includes('--timeout-seconds'),
+    sweepCases: sweep.includes('--variants ') && sweep.includes('--timeout-seconds'),
+    turnReport: start('turn-report') >= 0, sweepReport: start('sweep-report') >= 0 };
 }
 
 /** What the workspace's `pnpm bench:hands` prints with no command, with its exit code: -1 when it did not start or end in time. */
@@ -58,10 +69,10 @@ export const smoothingAvailable = plugins => plugins.some(p => p.owner === SMOOT
  * tuning tests read them before they replay.
  */
 export function benchCommandsFor(check, part = 'all') {
-  if (familyOf(check) === 'turn') return { all: ['turn'], any: [] };
+  if (familyOf(check) === 'turn') return { all: ['turn', 'turnCases', 'turnReport'], any: [] };
   if (familyOf(check) !== 'tune') return { all: [], any: [] };
   // A Tracker tuning step's id starts with its comparison: 1 is fresh frames, 2 the sweep.
-  const each = { 1: ['fresh'], 2: ['sweep', 'latencyVariants'] };
+  const each = { 1: ['fresh'], 2: ['sweep', 'latencyVariants', 'sweepCases', 'sweepReport'] };
   const steps = part === 'all' ? SPLITS[check].parts : [part];
   return { all: [...new Set(steps.flatMap(id => each[id.split('-')[0]] ?? []))], any: [] };
 }

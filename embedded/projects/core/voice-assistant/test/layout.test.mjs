@@ -13,10 +13,9 @@ const SHAPES = [
   { name: 'a wide window', width: 1600, height: 700 },
   { name: 'a narrow window', width: 700, height: 780 },
 ];
-// The speech lines under the grid: the microphone button and the status line, and, when a long sentence is heard and a question is
-// asked, the heard words, the question and its three answers.
-const SPEECH = ['Microphone on', 'Listening · English, detected'];
-const SPEAKING = ['Microphone on', 'Ribbon silk', 'Ribbon satin', 'Ribbon paper twist'];
+// The voice pill under the grid: the microphone, the caption and the language chip, and, when a long question is asked, what was said and
+// its three answers with Cancel. The buttons keep their titles hidden, so they are measured by their empty names.
+const SPEECH = ['Microphone', 'Listening · say a command', 'EN'];
 const DESIGN = ['Design a gift', 'red, size 40%, silk ribbon, not wrapped, glow 50%', 'Color', 'Ribbon', 'Gift wrap', 'Size', 'Glow', 'Turn', 'Next'];
 const REVIEW = ['Review the order', '1 x red gift', 'Quantity', 'Gift card', 'Back', 'Order'];
 
@@ -62,8 +61,11 @@ test('both states of the test app fit whole, without overlaps, in a window of an
           const names = parts.map(part => part.name);
           if (!busy) assert.deepEqual([...names].sort(), [...expected, ...SPEECH].sort(), where);
           else {
-            for (const name of [...expected, ...SPEAKING]) assert.ok(names.includes(name), `${name} is drawn; ${where}`);
-            assert.equal(names.length, expected.length + SPEAKING.length + 3, `the status, heard and question lines are drawn; ${where}`);
+            for (const name of expected) assert.ok(names.includes(name), `${name} is drawn; ${where}`);
+            for (const name of ['Microphone', 'EN']) assert.ok(names.includes(name), `${name} is drawn; ${where}`);
+            assert.equal(names.filter(name => name === '').length, 4, `the three answers and Cancel are drawn; ${where}`);
+            assert.ok(names.some(name => name.startsWith('You said')), `what was said is drawn; ${where}`);
+            assert.equal(names.length, expected.length + 3 + 4 + 1, `the caption and the heard words are drawn; ${where}`);
           }
           for (const part of parts) {
             assert.ok([part.left, part.top, part.right, part.bottom].every(Number.isFinite), `${part.name} is drawn; ${where}`);

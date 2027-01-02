@@ -15,10 +15,11 @@ export const useVoiceAssistant = () => useContext(AssistantContext);
 
 export interface VoiceControlDeclaration {
   id: string; kind: ControlKind; label: string;
-  aliases?: readonly string[]; options?: readonly ControlOption[]; range?: ControlRange; required?: boolean;
+  aliases?: readonly string[]; options?: readonly ControlOption[]; range?: ControlRange; required?: boolean; submit?: boolean;
   read(): ControlState;
   perform(action: ControlAction): void;
   highlight?(on: boolean): void;
+  invalid?(message: string | null): void;
 }
 
 /**
@@ -29,17 +30,23 @@ export function useVoiceControl(declaration: VoiceControlDeclaration): void {
   const assistant = useVoiceAssistant();
   const latest = useRef(declaration);
   latest.current = declaration;
-  const key = JSON.stringify([declaration.id, declaration.kind, declaration.label, declaration.aliases, declaration.options, declaration.range, declaration.required]);
+  const key = JSON.stringify([declaration.id, declaration.kind, declaration.label, declaration.aliases, declaration.options, declaration.range, declaration.required, declaration.submit]);
   useLayoutEffect(() => {
     if (!assistant) return;
     const control: VoiceControl = {
       id: latest.current.id, kind: latest.current.kind, label: latest.current.label, aliases: latest.current.aliases,
-      options: latest.current.options, range: latest.current.range, required: latest.current.required,
+      options: latest.current.options, range: latest.current.range, required: latest.current.required, submit: latest.current.submit,
       read: () => latest.current.read(), perform: action => latest.current.perform(action),
-      highlight: on => latest.current.highlight?.(on),
+      highlight: on => latest.current.highlight?.(on), invalid: message => latest.current.invalid?.(message),
     };
     return assistant.registry.registerControl(control);
   }, [assistant, key]);
+}
+
+/** The id of the control that has the keyboard and takes spoken words as text (the one in `registry.focus`), or undefined. */
+export function useVoiceFocus(): string | undefined {
+  const assistant = useVoiceAssistant();
+  return useSyncExternalStore(assistant ? assistant.registry.subscribe.bind(assistant.registry) : NOTHING, () => assistant?.registry.focus);
 }
 
 /** Declares an app action (one no single control owns) while the component is mounted. */
@@ -62,6 +69,7 @@ export function useVoiceScene(scene: string): void {
 }
 
 
+const NOTHING = () => () => {};
 const SpeechContext = createContext<SpeechController | null>(null);
 
 /** Makes one speech controller the one `useVoiceSpeech` and `useVoiceSpeechController` read. */
@@ -70,7 +78,6 @@ export function VoiceSpeechProvider({ controller, children }: { controller: Spee
 }
 export const useVoiceSpeechController = () => useContext(SpeechContext);
 
-const NOTHING = () => () => {};
 /** What the speech pipeline is doing now (listening, words heard, language, result), or null where there is no speech. */
 export function useVoiceSpeech(): SpeechSnapshot | null {
   const controller = useContext(SpeechContext);
