@@ -4,6 +4,7 @@ import assert from 'node:assert/strict';
 import { test } from 'node:test';
 import { catalog, CHECKS } from './engine.mjs';
 import { declaredWaits, EXPECTED_S, LIMIT_S, OVER_LIMIT } from './durations.mjs';
+import { BENCH_CASE_TIMEOUT_S, REPLAY_CASE_LIMIT_S } from './replay-cases.mjs';
 
 const total = waits => waits.reduce((sum, [, seconds]) => sum + seconds, 0);
 
@@ -19,6 +20,14 @@ test('every Debug Test has an expected time, within five minutes unless it is li
     else assert.ok(EXPECTED_S[spec.id] <= LIMIT_S, `${spec.id} takes ${EXPECTED_S[spec.id]} s: split it, or list it in OVER_LIMIT with its split`);
   }
   assert.deepEqual(Object.keys(EXPECTED_S).sort(), catalog().map(spec => spec.id).sort());
+});
+
+test('every replay batch enforces a case deadline without a time-limit exception', () => {
+  for (const id of ['turn', 'turn-cuda', 'turn-compare', 'tune-sweep-tensorrt', 'tune-sweep-cuda']) {
+    assert.equal(OVER_LIMIT[id], undefined);
+    assert.deepEqual(declaredWaits(id), [['Replay case deadline', REPLAY_CASE_LIMIT_S]]);
+  }
+  assert.ok(BENCH_CASE_TIMEOUT_S < REPLAY_CASE_LIMIT_S && REPLAY_CASE_LIMIT_S < LIMIT_S);
 });
 
 test('the embedded package waits 3 minutes off the head, and its All steps fit in five', () => {

@@ -7,6 +7,8 @@ import { TIMES } from './connection.mjs';
 import { RENDER_VARIANTS } from './summaries.mjs';
 import { TAKE_S } from './webxr-hands-check.mjs';
 import { partsFor, stepsOf } from './parts.mjs';
+import { SPLITS } from './splits.mjs';
+import { REPLAY_CASE_LIMIT_S } from './replay-cases.mjs';
 
 /** The most a test's All steps may take from Play to its result, and the most its declared waits may add up to. */
 export const LIMIT_S = 300;
@@ -44,16 +46,17 @@ const EXTRA = {
 export function declaredWaits(id) {
   const spec = catalog().find(check => check.id === id);
   if (!spec) throw new Error(`Unknown test ${id}`);
+  if (SPLITS[id]?.batch) return [['Replay case deadline', REPLAY_CASE_LIMIT_S]];
   return [...spec.parts.filter(part => part.seconds).map(part => [part.name, part.seconds]), ...(EXTRA[id] ?? [])];
 }
 
 /**
  * Each test's All steps from Play to its result, in seconds, with the Prerequisites ready: its waits plus the launches,
- * readings, replays and wearer answers measured or estimated from its last runs.
+ * readings, replays and wearer answers measured or estimated from its last runs. For a replay batch, one case is one test.
  */
 export const EXPECTED_S = {
-  hands: 85, delay: 89, sync: 127, record: 40, eyewidth: 140, turn: 300, 'turn-cuda': 300, tune: 300, 'tune-fresh-cuda': 300,
-  'tune-sweep-tensorrt': 2120, 'tune-sweep-cuda': 2120, scene: 203, cameraview: 175, present: 177,
+  hands: 85, delay: 89, sync: 127, record: 40, eyewidth: 140, turn: 150, 'turn-cuda': 150, 'turn-compare': 150, tune: 300, 'tune-fresh-cuda': 300,
+  'tune-sweep-tensorrt': 152, 'tune-sweep-cuda': 152, scene: 203, cameraview: 175, present: 177,
   headset: 95, shake: 181, 'shake-smoothing': 269, handpresets: 133, render: 176, 'render-foveation': 168, wake: 258, 'headset-package': 250, mode: 79, inputs: 235,
   'installed-package': 85, recordings: 38, eyes: 95, 'webxr-hands': 144, handlook: 177, launch: 138, connection: 178, 'connection-wifi': 227,
   'voice-microphone': 63, 'pointer-input': 234, 'pointer-models': 161,
@@ -63,8 +66,4 @@ export const EXPECTED_S = {
  * The tests whose All steps still take longer than LIMIT_S, each with the split that brings every part under it. Each is
  * split in its own change; a test leaves this list when it is, and durations.test.mjs fails while one here fits already.
  */
-const SWEEP_SPLIT = 'Split by variant and tracking rate once bench:hands sweep can run chosen ones: it runs its 7 variants at both rates in one call, about 150 s a run, and one variant against the shipped settings at one rate is two runs.';
-export const OVER_LIMIT = {
-  'tune-sweep-tensorrt': SWEEP_SPLIT,
-  'tune-sweep-cuda': SWEEP_SPLIT,
-};
+export const OVER_LIMIT = {};

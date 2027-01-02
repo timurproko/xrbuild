@@ -10,7 +10,7 @@ import { TestScene } from '../src/test-app/scene.tsx';
 const QUIET: SpeechSnapshot = { state: 'listening', mic: 'open', micFallback: false, models: { state: 'ready' }, language: 'en', languageSource: 'detected', partial: '', final: '', result: null, timing: null };
 let snapshot = QUIET;
 const listeners = new Set<(event: { type: 'state'; snapshot: SpeechSnapshot }) => void>();
-const speech = { get snapshot() { return snapshot; }, subscribe(listener: (event: { type: 'state'; snapshot: SpeechSnapshot }) => void) { listeners.add(listener); return () => { listeners.delete(listener); }; }, async press() {}, async release() {} } as unknown as SpeechController;
+const speech = { level: 0, get snapshot() { return snapshot; }, subscribe(listener: (event: { type: 'state'; snapshot: SpeechSnapshot }) => void) { listeners.add(listener); return () => { listeners.delete(listener); }; }, async press() {}, async release() {} } as unknown as SpeechController;
 const assistant = new VoiceAssistant({ registry: new VoiceRegistry(), model: { async infer() { return { output: '', ms: 1 }; } }, fixedPhrases: false });
 const mount = mountApp(document.body, <VoiceAssistantProvider assistant={assistant}><VoiceSpeechProvider controller={speech}><TestScene theme="accent" /></VoiceSpeechProvider></VoiceAssistantProvider>, {
   camera: { position: [0, 0, 0.6], near: 0.01, far: 5, perspectiveFov: 38, orthographicHeight: 0.336 },
@@ -65,10 +65,11 @@ Object.assign(window, { layout: {
   frames: () => frames,
   scene: () => assistant.registry.scene,
   measure,
-  /** Sets what the speech lines show: the longest words, status and a question with three answers, or nothing. */
+  /** Sets what the voice pill shows: a long question with three answers and Cancel, or the pill at rest. */
   speak: (busy: boolean) => {
+    (assistant as unknown as { pending: unknown }).pending = busy ? { kind: 'clarify' } : null;
     snapshot = busy
-      ? { ...QUIET, micFallback: true, state: 'listening', language: 'uk', partial: 'please make the ribbon silk and the glow seventy five percent and then turn the gift to the left side of the table', final: '', result: { kind: 'clarify', text: 'Which one did you mean, the first ribbon or the second ribbon or the third ribbon of the gift?', candidates: [{ id: 'a', label: 'Ribbon silk' }, { id: 'b', label: 'Ribbon satin' }, { id: 'c', label: 'Ribbon paper twist' }] } }
+      ? { ...QUIET, state: 'listening', partial: '', final: 'please make the ribbon silk and the glow seventy five percent and then turn the gift to the left side of the table', result: { kind: 'clarify', text: 'Which one did you mean, the first ribbon or the second ribbon or the third ribbon of the gift?', candidates: [{ id: 'a', label: 'Ribbon silk' }, { id: 'b', label: 'Ribbon satin' }, { id: 'c', label: 'Ribbon paper twist' }] } }
       : QUIET;
     for (const listener of listeners) listener({ type: 'state', snapshot });
   },
