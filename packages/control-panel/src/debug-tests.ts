@@ -322,7 +322,6 @@ export class DebugTests {
       completed: id=>{complete(id);update('completed:'+id);},
       // The question, instruction or step that follows saves it.
       substeps: state => { run.substeps = state ?? undefined; },
-      // App launch's own Open inside WebXR Hands' Browser step is not one of WebXR Hands' steps.
       part: id => { if (!choices.find(c=>c.id === run.check)!.parts.some(p=>p.id === id)) return; if (!startedParts.includes(id)) startedParts.push(id); if (!bench && run.current && run.current !== id) complete(run.current); run.current = id; run.displayInstruction = undefined; run.wait = undefined; update('part:'+id); },
       instruction: (text, _unused, displayInstruction, stage, wait) => {
         if (signal.aborted) return;

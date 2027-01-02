@@ -1,6 +1,7 @@
 import fs from 'node:fs';
 import path from 'node:path';
 import { PREPARATION, preparationFor, wifiOnly } from '@xr-build/pc-checks/engine';
+import { diagnosticText } from './debug-test-diagnostics.ts';
 import type { Job } from './jobs.ts';
 import type { TestPrerequisite } from '../ui/shared/models/debug-tests.ts';
 
@@ -148,7 +149,10 @@ export class TestPreparation {
         this.write(record => { record.copies[selection.app] = { ...copy, source, copy: copied }; });
         this.digests.clear();
       } else if (id === 'test-package') {
-        const inputs = await ports.packageInputs(), built = await ports.build(log);
+        const inputs = await ports.packageInputs(), built = await ports.build(log).catch(error => {
+          const reason = diagnosticText((error as Error).message).replace(/^Headset package did not finish:\s*/i, '');
+          throw new Error(`Package build failed: ${reason}`, { cause: error });
+        });
         this.write(record => { record.package = { ...built, inputs }; });
         if (!('problem' in await ports.quest().catch(() => ({ problem: '' })))) await install(log);
         else log('Connect the Quest by USB, then Install it.');

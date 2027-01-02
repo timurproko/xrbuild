@@ -24,12 +24,14 @@ test('every engine state that once showed "Test in progress" or "Running" now ha
   assert.equal(says('Open app on desktop.'), 'Opening the app');
   assert.equal(says('Each connected monitor in turn on desktop. Moving the app to monitor 2 of 3.'), 'Moving the app to monitor 2 of 3');
   assert.equal(says('Stopped.'), 'Stopped');
+  assert.equal(says('results'), 'Saving the result', 'the engine finalizes its log even when the run failed');
 });
 
 test('a failure names what broke for the status line, and a browser view not seen no longer says to put on the headset', () => {
   assert.equal(testDialogMessage('First launch: the app did not draw on the Quest within 90 s.', true, false), 'The app did not draw on the headset');
   assert.equal(testDialogMessage('Browser: the view was not confirmed.', true, false), 'The browser view was not confirmed');
   assert.equal(testProblem('Browser: the view was not confirmed.').fix, 'Check the app in the browser window.');
+  assert.equal(testProblem('No Quest answers over Wi-Fi').what, 'The Quest is not answering over Wi-Fi');
   assert.equal(testDialogMessage('Hand tracking did not start within 6 minutes. Its last status: off', true, false), 'No hand tracking yet');
   assert.equal(testDialogMessage('App launch on desktop failed: Stop while launching: the app started after Stop.', true, false), 'The app started after Stop');
 });
@@ -47,7 +49,7 @@ const LITERAL = String.raw`'(?:[^'\\]|\\.)*'|"(?:[^"\\]|\\.)*"|` + '`(?:[^`\\\\]
 // A template's values are lane, side and setting names, such as Wi-Fi or Right.
 const unquote = (literal: string) => literal.slice(1, -1).replace(/\$\{[^}]*\}/g, 'Right').replace(/\\(.)/g, '$1');
 // The questions asked through a name rather than a literal, and the table or constant each comes from.
-const NAMED = new Set(['question', 'APPEARANCE.skeleton', 'APPEARANCE.metaHands', 'APPEARANCE.wrist', 'APPEARANCE.fingers', 'APPEARANCE.touch']);
+const NAMED = new Set(['question', 'BROWSER_VISIBLE', 'APPEARANCE.skeleton', 'APPEARANCE.metaHands', 'APPEARANCE.wrist', 'APPEARANCE.fingers', 'APPEARANCE.touch']);
 
 test('every Debug test question reaches the dialog in short words of its own, never a generic line', async () => {
   const asked: { where: string; question: string; display?: string }[] = [];

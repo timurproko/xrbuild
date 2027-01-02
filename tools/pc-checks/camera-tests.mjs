@@ -27,7 +27,7 @@ export async function closeRunningApp(run, step, why) {
   const state = await run.state();
   if (state.phase === 'idle') return;
   const name = state.projectName ?? state.projectId;
-  if (context().answer && !isYes(await askObservation(context(), `Close ${name} so ${why}? Save your work in it first.`, YES_NO))) throw new Error(`${name} is still running: the test needs it closed.`);
+  if (context().answer && !isYes(await askObservation(context(), `Save your work first. Close ${name}?`, YES_NO))) throw new Error(`${name} is still running: the test needs it closed.`);
   run.note(`Closing ${name}, which XR Build is running.`);
   await run.stopRun(state);
 }

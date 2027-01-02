@@ -9,7 +9,7 @@ import { ADB_MISSING, PREPARATION } from './parts.mjs';
 import { movable } from './next.mjs';
 import { countDown } from './waits.mjs';
 import { diagnosticText } from './diagnostics.mjs';
-import { checkChoices, YES_NO, isYes } from './answers.mjs';
+import { YES_NO, isYes } from './answers.mjs';
 
 const execAdb = promisify(execFile);
 /** How long Still serving after 3 minutes leaves the headset off before it reads the embedded page over USB. */
@@ -142,7 +142,10 @@ export async function headsetPackageCheck(run, step, api, sleep, { begin, wants,
       throw new Error('A new resumed WebXRCustomTabActivity was not found in the test app task.');
     };
     const observe=async label=>{
-      if (!answer || !isYes(await answer(`${label}: can you see the room and your hands in the app?`, checkChoices(`${label}: can you see the room and your hands in the app?`, YES_NO)))) throw new Error(`${label}: wearer did not confirm MR with hands.`);
+      if (!answer) throw new Error(`${label}: wearer observation required.`);
+      const room = isYes(await answer('Can you see the room?', YES_NO));
+      const hands = isYes(await answer('Can you see your hands?', YES_NO));
+      if (!room || !hands) throw new Error(`${label}: ${room ? 'hands not seen' : hands ? 'room not seen' : 'room and hands not seen'}.`);
       return `${label}: wearer confirmed MR with hands.`;
     };
     const wear=async()=>{

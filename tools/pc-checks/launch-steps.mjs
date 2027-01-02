@@ -4,6 +4,7 @@
 import { randomUUID } from 'node:crypto';
 import * as readings from './launch-readings.mjs';
 import { YES_NO, isYes } from './answers.mjs';
+import { BROWSER_VISIBLE } from './dialog-copy.mjs';
 
 const POLL_MS = 100;
 // Longer than the panel's own 15 s search for the browser window, so a late start after Stop is seen.
@@ -148,14 +149,16 @@ export async function launchCheck(run, options, deps, probes = readings) {
       if (part.id === 'reopen' && !run.started) { at = part.id; run.note('Preparing an owned launch to relaunch.'); await open('Preparing launch'); }
       await retire();
       run.started = false;
-      begin(options, part.id); at = part.id; step(`${part.name} on ${platform}.`);
+      at = deps.parentPart ?? part.id;
+      if (!deps.parentPart) begin(options, part.id);
+      step(`${part.name} on ${platform}.`);
       const label = part.id === 'open' ? 'Open app' : 'Relaunch app';
       const opened = await withRelaunch(run, () => open(label, { saved: { previous } }));
       if (opened.state?.startedMs && !opened.failure) previous = opened.state.startedMs;
       context().reading?.({ label: part.id === 'open' ? 'Open' : 'Relaunch', document: String(previous), ...(opened.moved ? { movedOn: true } : {}) });
       if (!opened.failure && !opened.moved && platform === 'browser') {
         if (context().answer) {
-          if (!isYes(await ask('Is the newly opened app visible and drawing?', YES_NO))) fail(`${label}: the new browser view was not confirmed.`);
+          if (!isYes(await ask(BROWSER_VISIBLE, YES_NO))) fail(`${label}: the new browser view was not confirmed.`);
         } else run.note('Unattended run: the person\'s answer that the browser view is visible is skipped.');
       }
       if (opened.failure) { results.push(`${label}: refused (${opened.failure.reason}).`); }

@@ -15,7 +15,7 @@ import { debugRunValues, headsetCheckSource } from './headset-test-settings.mjs'
 import { headsetWear } from './headset-wear.mjs';
 import { gpuTraceLine, openGpuProfiler } from './gpu-profiler.mjs';
 import { liveSwitchUnavailableReason, renderChosen, renderDrawn, renderFaults, renderGaps, renderPatch, renderResults, renderSetting } from './render-results.mjs';
-import { dialogSettings } from './dialog-copy.mjs';
+import { BROWSER_VISIBLE, dialogSettings, EYE_WIDTH_QUESTIONS, UNPLUG_USB } from './dialog-copy.mjs';
 export { liveSwitchUnavailableReason, MODE_LANES, matrixResults, renderResults };
 import { HEADSET_LAUNCH_PARTS, PREPARATION, partsFor, platformsFor, questReason, selectedParts, stepAt, stepsOf, underSteps } from './parts.mjs';
 import { launchCheck } from './launch-steps.mjs';
@@ -40,7 +40,7 @@ import { captureInstalledPackage } from './installed-package.mjs';
 import { wakeCheck } from './wake.mjs';
 import { closeRunningApp, folderSize, keptRecording } from './camera-tests.mjs';
 import { connectionCheck, panelAdb } from './connection.mjs';
-import { YES_NO, yesNoOther, isYes } from './answers.mjs';
+import { YES_NO, isYes } from './answers.mjs';
 import { recordingsCheck } from './recordings-check.mjs';
 import { eyesCheck } from './eyes-check.mjs';
 import { isWakeEvidence } from './wake-evidence.mjs';
@@ -930,7 +930,7 @@ const RUNNERS = {
   },
   async launch(run, options, step) {
     const platform = options.platform ?? 'desktop';
-    if (platform !== 'headset') return launchCheck(run, options, { api, sleep, ask, begin, step, context, withRelaunch, movable, parts: selectedParts('launch', options.part), keep: !!options.keep }, { ...launchReadings, ...context().launchReadings });
+    if (platform !== 'headset') return launchCheck(run, options, { api, sleep, ask, begin, step, context, withRelaunch, movable, parts: selectedParts('launch', options.part), keep: !!options.keep, parentPart: options.check === 'webxr-hands' ? 'browser' : undefined }, { ...launchReadings, ...context().launchReadings });
     let previous = null;
     // Next ends this launch's wait for the app, so the step goes on with what the app had shown by then.
     const launch = async () => {
@@ -963,7 +963,7 @@ const RUNNERS = {
           if (Date.now() > deadline) throw new Error('The selected app did not become ready.');
           if (await next.pause(500)) break;
         }
-        if (platform === 'browser' && !isYes(await ask('Is the newly opened app visible and drawing?', YES_NO))) throw new Error('The new browser view was not confirmed.');
+        if (platform === 'browser' && !isYes(await ask(BROWSER_VISIBLE, YES_NO))) throw new Error('The new browser view was not confirmed.');
       }
       return next.moved();
     };
@@ -989,10 +989,10 @@ const RUNNERS = {
     if (!begin(options, 'wifi')) return { results };
     step('starting Dev server on the Wi-Fi link while the USB cable is still connected.');
     const wifi = await withRelaunch(run, () => run.runOnHeadset('wifi', seconds, run.headsetSource, async next => {
-      step('unplug the USB cable from the Quest. Leave the headset on the same Wi-Fi as this PC.');
+      step(UNPLUG_USB);
       if (!context().answer) run.note(`Unattended run: waiting up to ${UNPLUG_WAIT_S} s for the cable to be unplugged.`);
       const waited = Date.now(), limit = (context().answer ? UNPLUG_ASKED_S : UNPLUG_WAIT_S) * 1000;
-      const count = countDown(limit / 1000, 'Still on the cable. Stopping.', { upTo: true, show: wait => context().instruction?.('Unplug the USB cable from the Quest', undefined, 'Unplug the USB cable from the Quest', undefined, wait) });
+      const count = countDown(limit / 1000, 'Still on the cable. Stopping.', { upTo: true, show: wait => context().instruction?.(UNPLUG_USB, undefined, UNPLUG_USB, undefined, wait) });
       for (;;) {
         const usb = await api(run.port, 'GET', '/api/headset/device?connection=cable');
         if (!usb.quest || usb.quest.transport !== 'usb') break;
@@ -1124,7 +1124,10 @@ const RUNNERS = {
       const row = await withRelaunch(run, () => run.runHeadsetLane(lane, Math.min(8, secondsOf('mode', options)), step, {
         measure: true,
         ready: context().answer ? async () => isYes(await ask('Put on the headset. Can you see the room?', YES_NO)) : null,
-        finish: context().answer ? () => ask('Did VR show the app background, and is the room visible again in MR?', YES_NO, { question: 'Did VR show the app and MR show the room again?' }) : null,
+        finish: context().answer ? async () => {
+          await ask('Did VR show the app background?', YES_NO);
+          await ask('Can you see the room again in MR?', YES_NO);
+        } : null,
       }));
       if (row.skipped) context().reading?.({ label: 'Output', skipped: true, link: lane.connection, server: lane.server });
       const missing = row.skipped ? [{ part: lane.id, text: row.skipped }] : row.measured ? [] : [{ part: null, text: row.gap ? `Frame times missing: ${row.gap}.` : 'Frame times missing.' }];
@@ -1564,9 +1567,7 @@ async function switchEyeWidth(run, mode) {
 }
 
 /**
- * The panel alternates Full and Panel itself, holding each for a few counted seconds, then asks one Yes or No whether thin
- * edges, small text and the hand looked the same at both. Other is for a look neither answer fits (shimmer, or a different
- * depth), which only the wearer can describe. Null in an unattended run, which asks nothing.
+ * The panel alternates Full and Panel before asking; it leaves the app at Panel for all three answers.
  */
 const EYE_WIDTH_LOOK_S = 6;
 async function askEyeWidthVerdict(run) {
@@ -1576,9 +1577,12 @@ async function askEyeWidthVerdict(run) {
     context().instruction?.(`Eye width ${EYE_WIDTH_NAMES[mode]}`, `Eye width ${EYE_WIDTH_NAMES[mode]}`);
     await countedPause(EYE_WIDTH_LOOK_S, 'Asking what you saw.', ms => run.sleep?.(ms) ?? new Promise(done => setTimeout(done, ms)));
   }
-  const reply = await ask('Do thin edges, small text and your hand look the same at both widths?',
-    yesNoOther('Shimmer or a different depth between the widths fits neither Yes nor No, and only the wearer can describe it.'));
-  return isYes(reply) ? 'The same at both widths' : reply === 'No' ? 'Different between the widths' : reply;
+  const replies = [];
+  for (const [label, question] of EYE_WIDTH_QUESTIONS) {
+    const reply = await ask(question, YES_NO);
+    replies.push(`${label}: ${isYes(reply) ? 'same' : 'different'}`);
+  }
+  return replies.join('; ');
 }
 
 /** One cue per third of the recording, so it holds a hand at rest, slow moves and fast moves. */

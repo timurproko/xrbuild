@@ -52,7 +52,7 @@ function harness(options) {
   const probes = { chosenMonitor, launchLines, leftoverLine, elevationLine, monitorLine, resultLine, stepLine,
     readElevation: async () => ({ admin: false, elevationType: 'limited' }), readMonitorList: async () => LIST,
     readLeftovers: async () => panel.leftovers, readWindows: async () => [{ pid: 500, device: '\\\\.\\DISPLAY5' }] };
-  const deps = ids => ({ api, sleep: ms => delay(ms), ask: async () => 'Visible', begin: () => true, step: () => {}, context: () => ({ ownedOnly: false }),
+  const deps = ids => ({ api, sleep: ms => delay(ms), ask: async () => 'Yes', begin: () => true, step: () => {}, context: () => ({ ownedOnly: false }),
     withRelaunch: async (_, action) => action(), movable, parts: PARTS(ids), afterStopWatchMs: 600 });
   return { panel, notes, run, probes, deps };
 }
@@ -67,6 +67,18 @@ test('Open app on Browser reports elevation, monitor, step times, result and tha
   assert.match(report, /Launch steps: pressed 0 ms, panel answered \d+ ms, starting \d+ ms, running \d+ ms, window found \d+ ms, Stop answered \d+ ms\./);
   assert.match(report, /Result: running\./);
   assert.match(report, /After Stop: no app process is left\./);
+});
+
+test('WebXR Hands does not start App launch’s Open step and a browser failure belongs to Browser', async () => {
+  const { run, probes, deps } = harness({ refuse: true });
+  const began = [];
+  await assert.rejects(launchCheck(run, { platform: 'browser', part: 'open' }, {
+    ...deps(['open']), parentPart: 'browser', begin: (_, id) => began.push(id), keep: true,
+  }, probes), error => {
+    assert.deepEqual(error.faults.map(fault => fault.part), ['browser']);
+    return true;
+  });
+  assert.deepEqual(began, []);
 });
 
 test('Open app with keep leaves the app running for the step that uses it, as WebXR Hands records it', async () => {

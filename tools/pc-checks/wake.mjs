@@ -27,9 +27,9 @@ export async function wakeCheck(run, seconds, { step, sleep, api, answer, readin
         }
       } finally { count.end(); }
       run.note(state === 'asleep' ? 'The Quest read asleep over adb.' : state === null ? 'adb could not read the Quest\'s power.' : `The Quest still read ${state} after ${WAKE_WAIT_S.asleep} s.`);
-      if (state === null && !isYes(await answer('Is the headset off your head with its screen dark?', YES_NO))) run.note('The wearer said the screen was not dark.');
+      if (state === null && !isYes(await answer('Is the screen dark?', YES_NO))) run.note('The wearer said the screen was not dark.');
     } else if (answer) {
-      if (!isYes(await answer('Is the headset off your head with its screen dark?', YES_NO))) run.note('The wearer said the screen was not dark.');
+      if (!isYes(await answer('Is the screen dark?', YES_NO))) run.note('The wearer said the screen was not dark.');
     } else {
       run.note(`Unattended run: waiting ${WAKE_WAIT_S.asleep} s for the headset to fall asleep.`);
       await countedPause(WAKE_WAIT_S.asleep, 'Pressing Play.', sleep);
