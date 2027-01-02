@@ -161,6 +161,9 @@ let updateFiles = null, updateRestart = null;
 const heldReads = new Map();
 const updateHolds = () => updateFiles === 'running' || updateFiles === 'restart' && updateRestart !== 'waits' && updateRestart !== 'failed';
 
+/** Whether this page holds its reads for an Update's restart now. */
+export const holdingForUpdate = () => updateHolds();
+
 /** Whether `read` waits for the Update: it then runs once the reads go again, the last one asked for under `key`. */
 export function heldForUpdate(key, read) {
   if (!updateHolds()) return false;

@@ -826,6 +826,7 @@ export class Panel {
       instanceId: () => this.instanceId, remoteStatus: () => this.remoteUpdates.status,
       activationState: () => ({ restarting: this.restartPending, restartPreparing: this.restartPreparing, restartFailure: this.warmRestartFailure, restartFailureCode: this.warmRestartFailureCode, appRun: this.runner.busy ? this.runner.state().startedMs : null }),
       maintenanceActivity: () => this.maintenanceActivity(), beginRestart: () => this.beginRestart(),
+      connectedPages: () => this.hub.pageIds?.() ?? [],
       emit: (type, payload) => this.events.emit(type, payload as never),
       startJob: (...args) => this.startJob(...args), jobs: this.jobs,
       isDisposing: () => this.disposing,
@@ -1250,6 +1251,7 @@ export class Panel {
   rememberUpdateStartup(): Promise<LoadedUpdateRevisions> { return this.updateFeature.rememberUpdateStartup(); }
   async resumeActivatedWorkspace(): Promise<void> { await this.updateFeature.resumeActivatedWorkspace(); }
   updateActivation() { return this.updateFeature.updateActivation(); }
+  acknowledgeUpdateHold(page: string, jobId: number) { this.updateFeature.acknowledgeHold(page, jobId); }
   private queueUpdateActivation(jobId: number, result: UpdateResult): void { this.updateFeature.queueUpdateActivation(jobId, result); }
 
   beginRestart(retry = false, confirmed = false, confirmedRun: number | null = null): void {
