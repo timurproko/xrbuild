@@ -96,7 +96,7 @@ Voice Assistant SHALL turn recognised speech into sentences for the same path ty
 
 ### Requirement: Language follows the speaker among the chosen languages
 
-With Spoken language on automatic, Voice Assistant SHALL recognise each sentence in the likeliest of the chosen languages, and keep the language of the sentences before it unless the whole sentence is clearly another; a short sentence SHALL need more to move, and a move from Russian to Ukrainian more again, while Russian SHALL need only to lead Ukrainian. A fixed Spoken language SHALL recognise every sentence in it. Speech SHALL be refused only when it is clearly in none of the chosen languages, and then SHALL run nothing and be answered "not understood" in the person's language; a language that is not chosen SHALL never be shown or named.
+With Spoken language on automatic, Voice Assistant SHALL recognise each sentence in the likeliest chosen language and keep the earlier sentences' language unless the whole sentence is clearly another; a short sentence SHALL need more to move, a move from Russian to Ukrainian more again, and Russian only a lead. A fixed Spoken language SHALL recognise every sentence in it. Only speech clearly in no chosen language SHALL be refused, answered "not understood" in the person's language.
 
 #### Scenario: Five languages in turn
 - **WHEN** a command is spoken in each of English, Russian, Ukrainian, Polish and German
