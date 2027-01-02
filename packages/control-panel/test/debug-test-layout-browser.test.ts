@@ -88,6 +88,8 @@ test('Cases reveals the selected first and lower tests on entry without followin
 
 test('Tests shares Prerequisites row height and gaps and clears dividers beside highlights', { skip: !process.env.XRB_TEST_BROWSER, timeout: BROWSER_STARTUP_MS + 60000 }, async t => {
   const server = await panel(t);
+  // The computer's own Quest read can end late with a note under a row, which moves the Tests card away from the pointer.
+  server.panel.headsetStatus = async () => ({ tools:true, quest:null, reason:'No Quest is connected over USB.', problem:false });
   await withBrowser(async ({ navigate, evaluate, send }) => {
     await send('Page.addScriptToEvaluateOnNewDocument',{source:`if(location.protocol==='http:')localStorage.setItem('panel.selected','bundled:ui-kit');`});
     for (const width of [1440,390]) {
