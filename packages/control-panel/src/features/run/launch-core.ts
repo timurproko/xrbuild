@@ -203,7 +203,7 @@ export class RunLaunch<Precheck = unknown> {
     h.activeHandSource = selection.handSource;
     // Settings/provider reads yielded: another request may have reserved the runner meanwhile.
     if (h.runner.busy) throw new HttpError(409, 'stop the running app first');
-    if (attempt?.cancelled) throw new HttpError(409, 'The launch was cancelled before it started.');
+    if (attempt?.cancelled) throw new LaunchStopped('The launch was cancelled before it started.');
     launch.startedRunner = true;
     h.activeRun = { projectId: p.id, manifest: m };
     h.previewProjection = { route, token, session, fullscreen, projection,
@@ -216,9 +216,6 @@ export class RunLaunch<Precheck = unknown> {
     let href = '';
     let checked: ReturnType<RunLaunchPorts<Precheck>['checkHeadsetForRun']> | undefined;
     try {
-      // The last point before the runner is reserved; nothing awaits between this check and the reservation.
-      if (attempt?.cancelled) throw new HttpError(409, 'The launch was cancelled before it started.');
-      if (attempt) attempt.reserved = true;
       const open = async (address: string, started: (child: ChildProcess) => void, launchCurrent: () => boolean) => {
         const monitors = () => h.monitors();
         if (placement.kind === 'primary') return h.launchBrowser(address, clientPort, placement, fullscreen, { started, current: launchCurrent, monitors, summarized: true, log: line => log(`[panel] ${line}`) });
@@ -235,6 +232,9 @@ export class RunLaunch<Precheck = unknown> {
       const liveRuntime = await h.liveRuntime(p);
       launch.throwIfStopped();
       h.refuseExpiredTestLaunch?.();
+      // The reservation is the runner call itself: nothing awaits between this mark and it.
+      if (attempt?.cancelled) throw new LaunchStopped('The launch was cancelled before it started.');
+      if (attempt) attempt.reserved = true;
       await h.runner.startPreview({ launch: launch.progress, screenshotPlatform: connection ? 'headset' : 'browser', captureInputKinds:[...new Set([...(selection.inputs??[]).filter(n=>n!=='none'),...(selection.handPolicy==='off'?[]:['webxr-hands'])])], projectId: p.id, projectName: m.name, ...(settings.notices.length ? { notices: [...settings.notices] } : {}), projectDir: p.dir, devScript: m.scripts?.dev, devEnv: embeddedProjectEnvironment(h.repo, h.projects, p) ?? h.appEnv(), devEnvIsolated: !!p.workingRoot, liveRuntime, flat: settings.flat,
         ...(headset ? { headsetTiming: timing, headsetCleanup: () => h.headsetCleanup,
           // Wi-Fi connect can restart adbd on first setup. Only read-only cable checks run ahead of Vite.

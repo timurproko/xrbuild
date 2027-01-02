@@ -101,7 +101,7 @@ import type { Packaging } from './features/packaging/contracts.ts';
 import { EventBus } from './platform/events.ts';
 import type { PanelContext } from './platform/context.ts';
 import { ActivityRegistry, type ActivityKind } from './platform/jobs/activity.ts';
-import { LAUNCH_IN_PROGRESS, LaunchSequence, type Launch, type LaunchPlatform } from './features/run/launch-sequence.ts';
+import { LAUNCH_IN_PROGRESS, LaunchSequence, browserLaunchKey, desktopLaunchKey, LaunchStopped, type Launch, type LaunchPlatform } from './features/run/launch-sequence.ts';
 import { admitJob as runAdmitJob, admitLaunch as runAdmitLaunch, cancellableLaunch as runCancellableLaunch, captureConflictRefusal, CaptureRegistry, projectAdmissionRefusal, restartFileWriteRefusal, RUNTIME_FILE_JOBS, updateAdmissionRefusal, withRestartFileWrite as runRestartFileWrite, withSettingsWrite as runSettingsWrite } from './features/jobs/service.ts';
 import { ActivityLog, type ActivityLevel } from './activity-log.ts';
 import { cancelBlockedReason, JobFailure, JobIssue, JobRefused, JobRunner, publishCancelState, runProcess, throwIfJobCancelled, type Job, type JobContext } from './jobs.ts';
@@ -3039,7 +3039,8 @@ export class Panel {
           if (body.mode !== 'dev' && body.mode !== 'built') throw new HttpError(400, 'standalone preview mode must be built or dev');
           return { ...body, runMode: body.mode as RunMode };
         };
-        const actionOf = (b: ReturnType<typeof parse>) => [b.runMode, b.token, b.connection, b.lane].join('\0');
+        // A named attempt is one-use, so its Play never matches a queued one.
+        const actionOf = (b: ReturnType<typeof parse>) => browserLaunchKey(b, randomUUID);
         // The same Play pressed again while its launch waits in the queue attaches to that job; any other press is refused.
         const attached = await this.attachQueuedRepeat(p.id, platform, req, res, body => actionOf(parse(body)));
         if (attached) return true;
@@ -3076,7 +3077,7 @@ export class Panel {
           door.enter('admission');
           const admitted = { settings: await door.guard(headsetStep(timing, 'Run receipt admitted', () => this.admitLaunch(p, headsetRun ? 'headset-run' : 'browser-preview', { receipt }))), clientPort: this.previewRequester(req),
             launch: door, ...(headsetRun ? { connection: connection as HeadsetConnection, timing, preflightChecked: true } : {}) };
-          const unlessCancelled = () => { if (attempt?.cancelled) throw new HttpError(409, 'The launch was cancelled before it started.'); };
+          const unlessCancelled = () => { if (attempt?.cancelled) throw new LaunchStopped('The launch was cancelled before it started.'); };
           unlessCancelled();
           const launch = (ctx?: JobContext) => {
             const lockedAt = performance.now();
@@ -3137,7 +3138,7 @@ export class Panel {
           const runMode: RunMode = body.mode === 'dev' ? 'dev' : 'built';
           return { ...body, hostLaunch, runMode, jobKey: `run\0${p.id}\0${runMode}${handTimeline === true ? '\0hand-timeline' : ''}${hostLaunch ? `\0${JSON.stringify(hostLaunch)}` : ''}` };
         };
-        const actionOf = (b: ReturnType<typeof parse>) => [b.jobKey, b.cameraView, b.versionFrom].map(String).join('\0');
+        const actionOf = (b: ReturnType<typeof parse>) => desktopLaunchKey(b, b.videoEyeMarker === true && !!this.testLaunchOwner() && isTestCopy(p.id));
         // The same Play pressed again while its launch waits in the queue attaches to that job; any other press is refused.
         const attached = await this.attachQueuedRepeat(p.id, 'Desktop', req, res, body => actionOf(parse(body)));
         if (attached) return true;

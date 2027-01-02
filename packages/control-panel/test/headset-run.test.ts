@@ -2105,6 +2105,33 @@ test('a launch held during preparation and cancelled by its attempt never reserv
   assert.equal((await state(f)).phase, 'idle');
 });
 
+test('a cancel during the live-runtime read just before the runner call says not started, opens nothing, writes no failure line and leaves Play free', { timeout: 25_000 }, async t => {
+  const f = await headsetFixture(t), { adb, panel } = f;
+  await withRuntime(f);
+  const original = panel.launchDescription.liveRuntime.bind(panel.launchDescription);
+  let reached!: () => void, release!: () => void, held = false;
+  const atRead = new Promise<void>(resolve => { reached = resolve; }), gate = new Promise<void>(resolve => { release = resolve; });
+  panel.launchDescription.liveRuntime = async (...args: Parameters<typeof original>) => { if (!held && panel.previewProjection) { held = true; reached(); await gate; } return original(...args); };
+  const starting = launchWithAttempt(f, 'attempt-held-runtime-read');
+  try {
+    await Promise.race([atRead, starting.then(result => { throw new Error(`Headset Play answered ${result.status} before the runtime read`); })]);
+    assert.equal(panel.runner.busy, false, 'the runner is not reserved during the read');
+    const answer = await cancelAttempt(f, 'attempt-held-runtime-read');
+    assert.deepEqual(answer.json, { cancelled: true, started: false, job: null });
+  } finally { release(); }
+  const refused = await starting;
+  assert.equal(refused.status, 409);
+  assert.match(JSON.stringify(refused.json), /cancelled before it started/);
+  assert.equal(panel.runner.busy, false);
+  assert.equal(launches(adb).length, 0, 'no runner start opened the app');
+  const lines = (await f.f.request('GET', '/api/run')).json.log.join('\n');
+  assert.doesNotMatch(lines, /launch of launcher failed/, 'a cancelled launch writes no failure summary');
+  const again = nextLaunch(adb), next = await launchWithAttempt(f, 'attempt-after-cancelled-read').catch(() => null);
+  await Promise.race([again, new Promise((_, no) => setTimeout(() => no(new Error('a fresh Play did not open the app')), 15_000))]);
+  await stop(f);
+  await next?.status;
+});
+
 test('a cancel that arrives after the runner is reserved is not a confirmed cancel, and Stop is what ends the Run', { timeout: 25_000 }, async t => {
   const f = await headsetFixture(t), { adb, panel } = f;
   await withRuntime(f);

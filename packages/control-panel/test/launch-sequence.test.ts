@@ -6,7 +6,7 @@ import path from 'node:path';
 import test from 'node:test';
 import { HttpError } from '../src/http.ts';
 import { taskkill } from '../src/host-process.ts';
-import { LaunchSequence, launchPlatformOf, type LaunchSequencePorts } from '../src/features/run/launch-sequence.ts';
+import { LaunchSequence, browserLaunchKey, desktopLaunchKey, launchPlatformOf, type LaunchSequencePorts } from '../src/features/run/launch-sequence.ts';
 import type { Job } from '../src/jobs.ts';
 import { barrier, runOperationFixture } from './run-operation.fixture.ts';
 
@@ -750,3 +750,15 @@ test('an ordinary and an owned Stop over HTTP with a failed runner shutdown and 
 });
 
 
+
+test('a queued Play is matched only by an identical Play: a named attempt never matches, and the admitted eye marker is part of the key', () => {
+  let n = 0; const unique = () => `u${n++}`;
+  const play = { runMode: 'built', token: 't', connection: 'c', lane: 'l' };
+  assert.equal(browserLaunchKey(play, unique), browserLaunchKey({ ...play }, unique), 'a true repeat matches');
+  assert.notEqual(browserLaunchKey({ ...play, attempt: 'attempt-one' }, unique), browserLaunchKey({ ...play, attempt: 'attempt-two' }, unique));
+  assert.notEqual(browserLaunchKey({ ...play, attempt: 'attempt-one' }, unique), browserLaunchKey({ ...play, attempt: 'attempt-one' }, unique), 'an attempt id is one-use');
+  assert.notEqual(browserLaunchKey({ ...play, attempt: 'attempt-one' }, unique), browserLaunchKey(play, unique), 'a named Play never attaches to an unnamed one');
+  const desk = { jobKey: 'k', cameraView: 'v', versionFrom: 'f' };
+  assert.equal(desktopLaunchKey(desk, false), desktopLaunchKey({ ...desk }, false));
+  assert.notEqual(desktopLaunchKey(desk, true), desktopLaunchKey(desk, false), 'a marked Play never attaches to an unmarked job, or the reverse');
+});

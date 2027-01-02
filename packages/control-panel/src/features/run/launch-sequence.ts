@@ -18,8 +18,18 @@ export function launchPlatformOf(method: string, segments: readonly string[]): L
   return action === 'preview' ? 'Browser' : action === 'headset-run' ? 'Headset' : action === 'run' ? 'Desktop' : null;
 }
 
+/** What makes two Browser or Headset Plays the same Play. A named attempt is one-use, so its Play never matches another. */
+export function browserLaunchKey(b: { runMode: string; token?: unknown; connection?: unknown; lane?: unknown; attempt?: string }, unique: () => string): string {
+  return [b.runMode, b.token, b.connection, b.lane, b.attempt === undefined ? '' : unique()].join('\0');
+}
+
+/** What makes two Desktop Plays the same Play; `eyeMarker` is the marker as admitted, not as asked. */
+export function desktopLaunchKey(b: { jobKey?: unknown; cameraView?: unknown; versionFrom?: unknown }, eyeMarker: boolean): string {
+  return [b.jobKey, b.cameraView, b.versionFrom, eyeMarker].map(String).join('\0');
+}
+
 export class LaunchStopped extends HttpError {
-  constructor() { super(409, 'The launch was stopped', { reason: LAUNCH_STOPPED }); }
+  constructor(message = 'The launch was stopped') { super(409, message, { reason: LAUNCH_STOPPED }); }
 }
 
 export interface LaunchSequencePorts {
@@ -272,7 +282,7 @@ export class Launch {
 
   /** One line per failed launch: app, platform, step, time in each step and the failing step's evidence. */
   fail(error: unknown): void {
-    if (this.failedLogged || this.stopped) return;
+    if (this.failedLogged || this.stopped || error instanceof LaunchStopped) return;
     this.failedLogged = true;
     this.leave();
     const steps = this.times.map(t => `${t.step} ${t.ms} ms`).join(', ');
