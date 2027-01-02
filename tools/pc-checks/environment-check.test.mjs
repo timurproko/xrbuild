@@ -17,10 +17,10 @@ test('one headset comparison declares both package builds before Play', () => {
 test('the log distinguishes package sizes, load timing and missing readings', () => {
   const text = environmentResults([{ id: 'color', launchMs: 100, frames: histogram() }, { id: 'studio', launchMs: 120, loadMs: 43, frames: histogram() }], packages).join('\n');
   assert.match(text, /Color package: 100 bytes/); assert.match(text, /HDR Studio package: 250 bytes/); assert.match(text, /Package delta: 150 bytes/);
-  assert.match(text, /Color: launch to first observed frame 100 ms; frame time p50/);
-  assert.match(text, /HDR Studio: launch to first observed frame 120 ms; frame time p50.*HDR load 43 ms/);
+  assert.match(text, /Color: Dev server launch to first observed frame 100 ms; frame time p50/);
+  assert.match(text, /HDR Studio: Dev server launch to first observed frame 120 ms; frame time p50.*HDR load 43 ms/);
   const missing = environmentResults([], {}).join('\n');
-  assert.match(missing, /Color package: missing/); assert.match(missing, /HDR Studio: launch to first observed frame missing; frame time missing; HDR load missing/);
+  assert.match(missing, /Color package: missing/); assert.match(missing, /HDR Studio: Dev server launch to first observed frame missing; frame time missing; HDR load missing/);
 });
 
 test('both technical samples are off-head; the HDR look is last and ownership is checked', async () => {

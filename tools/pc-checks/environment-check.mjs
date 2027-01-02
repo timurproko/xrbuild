@@ -15,7 +15,7 @@ export function environmentResults(rows, packages) {
   if (Number.isFinite(packages?.color?.bytes) && Number.isFinite(packages?.hdr?.bytes)) lines.push(`Package delta: ${packages.hdr.bytes - packages.color.bytes} bytes.`);
   for (const variant of variants) {
     const row = rows.find(item => item.id === variant.id), summary = row && reading(row);
-    lines.push(`${variant.label}: launch to first observed frame ${Number.isFinite(row?.launchMs) ? `${row.launchMs} ms` : 'missing'}; frame time ${summary ? `p50 ${summary.p50.toFixed(1)} ms, p95 ${summary.p95.toFixed(1)} ms, p99 ${summary.p99.toFixed(1)} ms (${summary.count} frames)` : 'missing'}${variant.id === 'studio' ? `; HDR load ${Number.isFinite(row?.loadMs) ? `${row.loadMs} ms` : 'missing'}` : ''}.`);
+    lines.push(`${variant.label}: Dev server launch to first observed frame ${Number.isFinite(row?.launchMs) ? `${row.launchMs} ms` : 'missing'}; frame time ${summary ? `p50 ${summary.p50.toFixed(1)} ms, p95 ${summary.p95.toFixed(1)} ms, p99 ${summary.p99.toFixed(1)} ms (${summary.count} frames)` : 'missing'}${variant.id === 'studio' ? `; HDR load ${Number.isFinite(row?.loadMs) ? `${row.loadMs} ms` : 'missing'}` : ''}.`);
     if (row?.look) lines.push(`${variant.label} look: ${row.look}.`);
   }
   return lines;
