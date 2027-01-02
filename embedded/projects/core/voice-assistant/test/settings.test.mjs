@@ -7,7 +7,7 @@ import { componentLibrary, readVoiceSettings } from '../src/settings.ts';
 const manifest = JSON.parse(fs.readFileSync(new URL('../app.json', import.meta.url), 'utf8'));
 const ALL = ['en', 'ru', 'uk', 'pl', 'de'];
 
-test('the library declares the settings with their approved defaults, under four small tabs', () => {
+test('the library declares the settings with their approved defaults, under five small tabs, and needs its voice models', () => {
   const { parameters } = componentLibrary;
   assert.deepEqual(Object.entries(parameters).map(([name, p]) => [name, p.type, p.label, p.default]), [
     ['generalTab', 'heading', 'General', undefined],
@@ -24,10 +24,12 @@ test('the library declares the settings with their approved defaults, under four
     ['accuracy', 'choice', 'Speech accuracy', 'standard'],
     ['device', 'choice', 'Commands model on', 'gpu'],
     ['load', 'choice', 'Load models', 'start'],
+    ['modelsTab', 'heading', 'Models', undefined],
     ['debugTab', 'heading', 'Debug', undefined],
     ['developer', 'toggle', 'Developer view', 'off'],
     ['keepText', 'toggle', 'Keep transcripts in logs', 'off'],
   ]);
+  assert.deepEqual(componentLibrary.required, [{ id: 'voice-models', label: 'Voice models', subtab: 'modelsTab' }]);
   assert.deepEqual(parameters.device.options.map(o => o.label), ['Graphics card · 570 MB', 'Processor · 570 MB', 'Either · 570 MB']);
   assert.deepEqual(parameters.languages.options.map(o => o.value), ALL);
   assert.deepEqual([parameters.device.lock, parameters.load.lock, parameters.languages.lock, parameters.unsure.lock, parameters.listening.lock], ['next-start', 'next-start', 'next-start', undefined, undefined]);

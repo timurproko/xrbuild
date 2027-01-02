@@ -131,13 +131,19 @@ export abstract class Control extends THREE.Group {
     this.detach();
     this.interactor = target;
     for (const t of this.targets) target.add(t);
+    this.interactorChanged();
     return this;
   }
 
   detach(): void {
-    if (this.interactor) for (const t of this.targets) this.interactor.remove(t);
+    if (!this.interactor) return;
+    for (const t of this.targets) this.interactor.remove(t);
     this.interactor = null;
+    this.interactorChanged();
   }
+
+  /** Called after the control is attached to an Interactor or detached from it. */
+  protected interactorChanged(): void {}
 
   /** Adds a target of this control (registered at once when attached). */
   protected target<T extends AnyTarget>(t: T): T {

@@ -185,7 +185,8 @@ workflowActions = {
       return;
     }
     const acceptTerms = !!status.termsUrl;
-    if (acceptTerms && !(await ask({ title: 'Install package tools?', message: 'Read and accept the external terms before installing package tools.', link: status.termsUrl, ok: 'Accept and install' }))) return;
+    // One sentence says what Install does, the terms it accepts linked in it; what the packager adds goes in the log block.
+    if (acceptTerms && !(await ask({ title: 'Install package tools?', message: 'Install the package tools and accept their terms.', link: status.termsUrl, linkLabel: 'terms', details: status.reason ?? '', ok: 'Install' }))) return;
     if (selected()?.id !== p.id || selected()?.packaging?.platform !== p.packaging.platform) return;
     const job = await api('POST', `${projectUrl(p.id)}/package-setup`, { acceptTerms });
     showProgressDialog('setup', job);
@@ -223,7 +224,8 @@ workflowActions = {
   installHeadsetRuntime: action(async () => {
     const status = headsetStatus(), runtime = status?.runtime, connection = headsetConnection();
     if (!status?.quest || !runtime || runtime.installed || runtime.reason) return;
-    if (!(await ask({ title: 'Install XR Build Dev?', message: 'Read and accept the Meta Platform Technologies SDK license. XR Build will build and sign the development runtime on this PC and install it on the connected Quest. You can Run in Meta Browser without installing.', link: runtime.termsUrl, linkLabel: 'Meta SDK License Agreement', ok: 'Install' }))) return;
+    if (!(await ask({ title: 'Install XR Build Dev?', message: 'Install XR Build Dev on the connected Quest and accept the Meta SDK License Agreement.', link: runtime.termsUrl, linkLabel: 'Meta SDK License Agreement',
+      details: 'XR Build builds and signs the development runtime on this PC, then installs it on the connected Quest.\nYou can Run in Meta Browser without installing.', ok: 'Install' }))) return;
     const current = headsetStatus();
     if (connection !== headsetConnection() || !current?.quest || current.runtime?.installed || current.runtime?.reason || current.runtime?.termsUrl !== runtime.termsUrl) return;
     const ticket = beginHeadsetRuntimeInstall();

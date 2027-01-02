@@ -20,6 +20,10 @@ A library parameter of type `device` with source `audio-input` SHALL be drawn in
 - **WHEN** the browser shows the names and the saved microphone is not in the computer's list
 - **THEN** it stays listed as not connected and stays chosen
 
+#### Scenario: A microphone chosen on this computer while the app runs on a headset
+- **WHEN** the app's platform is a headset and its saved microphone is one of this computer's
+- **THEN** the dropdown shows Headset microphone, the choice stays saved without reading not connected, and no small tab or library tab shows a warning dot for it
+
 #### Scenario: The microphones change
 - **WHEN** a microphone is plugged in or out
 - **THEN** the list reads the microphones again and keeps its value, and an open list stays open

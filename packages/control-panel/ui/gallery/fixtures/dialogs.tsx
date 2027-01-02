@@ -34,6 +34,9 @@ const ASKS = {
   question: { title: 'New section', input: { label: 'Section name', value: '' }, ok: 'Create' },
   address: { title: 'Publish 1.2.0 version?', message: 'Sketch will be built from your current source at', address: 'https://sketch.example.org/', ok: 'Publish' },
   message: { title: 'Already live', message: 'Version 1.2.0 is the live version already.', closeOnly: true },
+  // A download or install that accepts terms: one sentence with the terms linked in it, the rest in the log block.
+  terms: { title: 'Download voice models?', message: 'Download 725.3 MB and accept the Gemma Terms of Use.', link: 'https://ai.google.dev/gemma/terms', linkLabel: 'Gemma Terms of Use',
+    details: 'Speech packs 97.5 MB: en-ru-uk (33.4 MB), pl-cs-sk (31.8 MB), fr-de (32.3 MB)\nCommands model and tokenizer (FunctionGemma 270M) 590.8 MB\n\nTinyASR is Apache-2.0. FunctionGemma is provided under the Gemma Terms of Use.\nThe files are shared by voice apps on this PC.', ok: 'Download' },
 } as const;
 
 const JOBS: Record<string, RebuildJob> = {

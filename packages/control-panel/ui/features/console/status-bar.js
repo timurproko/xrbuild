@@ -48,7 +48,9 @@ export const EXPORTING_LABEL = 'Exporting';
  */
 export const PROGRESS_LABELS = Object.freeze({ update: UPDATING_LABEL, 'host-rebuild': REBUILDING_LABEL, package: 'Building',
   'source-export': EXPORTING_LABEL, publication: 'Publishing', 'packager-setup': 'Setting up', 'tool-setup': 'Setting up', 'headset-runtime': 'Installing',
-  'desktop-setup': 'Setting up', 'mesh-setup': 'Setting up', 'test-preparation': 'Preparing', 'voice-model-download': 'Downloading voice models' });
+  'desktop-setup': 'Setting up', 'mesh-setup': 'Setting up', 'test-preparation': 'Preparing', 'voice-model-download': 'Downloading' });
+/** The bar says what runs in one word; its tooltip names the job as Jobs does where that word alone does not. */
+const PROGRESS_NAMES = Object.freeze({ 'voice-model-download': 'Downloading voice models' });
 /** The job kinds that set up tools rather than build or export. */
 export const SETUP_KINDS = Object.freeze(['packager-setup', 'tool-setup', 'headset-runtime', 'desktop-setup', 'mesh-setup']);
 /**
@@ -197,8 +199,9 @@ export function mountStatusBar(doc = document, { actions = {}, origin = null, co
     // Running maintenance takes the bar's item place, so the bar never offers a greyed Rebuild or Update beside it. An
     // app's own build is maintenance only while Rebuild is needed: a Run builds its app too.
     let label = closed || away ? '' : workingLabel(activeKinds) || (updateQueued ? UPDATE_WAITING_LABEL : '');
-    const tooltipLabel = label;
-    if (label === PROGRESS_LABELS['voice-model-download']) {
+    const kind = label ? Object.keys(PROGRESS_LABELS).find(key => activeKinds.includes(key)) : undefined;
+    const tooltipLabel = PROGRESS_NAMES[kind] ?? label;
+    if (kind === 'voice-model-download') {
       const job = [...(doc.xrbConsole?.jobs.values() ?? [])].find(item => item.kind === 'voice-model-download' && item.state === 'running');
       if (job?.progress?.total) label += ` ${Math.min(100, Math.floor(job.progress.at * 100 / job.progress.total))}%`;
     }

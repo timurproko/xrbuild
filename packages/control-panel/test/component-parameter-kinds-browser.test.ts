@@ -98,6 +98,29 @@ const MICROPHONE_QUESTION = `window.micAsks=0;window.micStops=0;window.micState=
     enumerateDevices:async()=>mics.map(([deviceId,label])=>({kind:'audioinput',deviceId,label:allowed?label:''})),
     getUserMedia:()=>{micAsks++;return new Promise((resolve,reject)=>{window.answer=(yes,state)=>{window.micState=state;if(yes){allowed=true;resolve({getTracks:()=>[{stop(){micStops++}}]});}else reject(new DOMException('Permission denied','NotAllowedError'));};});}})});`;
 
+// Reported: on Headset, Audio showed a warning dot for the microphone chosen on this computer. A headset uses its own
+// microphone, so the list shows that and keeps the choice without marking it not connected.
+test('on Headset a microphone chosen on this computer is not marked not connected', { skip: !process.env.XRB_TEST_BROWSER, timeout: BROWSER_STARTUP_MS + 60000 }, async t => {
+  const f = await parameterKindsFixture(t);
+  // A packager that declares the WebXR target, which the panel lists as a headset platform.
+  const headset = { name: 'headset', label: 'Headset', target: 'webxr', needs: { built: true }, identityFields: [], validate: () => [], build: async () => { throw new Error('fixture: no build'); } };
+  f.server.panel.packagers = { found: [{ dir: f.core, packager: headset as any, run: HEADSET_DECLARATION }], problems: [] };
+  const before = await f.get();
+  await f.request('PUT', '/api/projects/launcher/manifest', { manifest: { ...before.manifest, target: 'webxr', platform: 'headset', componentSettings: { [KINDS]: { microphone: 'device:Old headset' } } }, mtimeMs: before.manifestMtimeMs });
+  await withBrowser(async ({ evaluate, navigate }) => {
+    const until = async (expr: string) => { for (let i = 0; i < 100; i++) { if (await evaluate(expr)) return; await sleep(50); } assert.fail(await evaluate(label)); };
+    const mic = `[name="componentSettings.${KINDS}.microphone"]`, label = `document.querySelector('${mic}')?.closest('.dropdown')?.querySelector('.dropdown-btn')?.textContent.trim()`;
+    await navigate(`${f.server.url}?project=launcher`, `!!document.querySelector('#component-settings')`);
+    // This computer lists its own microphones by name, without the chosen one: on Desktop the choice reads not connected.
+    await evaluate(`Object.defineProperty(navigator, 'mediaDevices', { configurable: true, value: Object.assign(new EventTarget(), {
+      enumerateDevices: async () => [['default', 'Default - Built-in'], ['b', 'Desk USB']].map(([deviceId, label]) => ({ kind: 'audioinput', deviceId, label })),
+      getUserMedia: async () => ({ getTracks: () => [] }) }) })`);
+    await evaluate(`document.querySelector('[data-id="launcher"]')?.click()`);
+    await until(`${label} === 'Headset microphone'`);
+    assert.equal(await evaluate(`document.querySelector('#component-settings').textContent.includes('not connected')`), false);
+  });
+});
+
 // Reported: the list offered "Show microphone names…" instead of the names. The person's first opening of the list now asks
 // the browser, and the open list fills with the names once they allow it; closing the question asks again at the next opening.
 test('the first opening of a microphone list asks the browser for names and fills the open list once allowed', { skip: !process.env.XRB_TEST_BROWSER, timeout: BROWSER_STARTUP_MS + 60000 }, async t => {

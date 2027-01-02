@@ -52,6 +52,7 @@ test('the bar names the running progress-dialog job, in priority order, without 
   assert.equal(workingLabel(['package', 'update']), 'Updating', 'Update first, as before');
   assert.equal(workingLabel(['web-build']), '', 'a web build shows no label');
   assert.equal(workingLabel([]), '');
+  assert.equal(workingLabel(['voice-model-download']), 'Downloading', 'a download says Downloading; Jobs and the tooltip name it');
 });
 
 // Asked for (captain): while a progress job runs, the bar shows only its spinner and label; Rebuild returns when it ends.

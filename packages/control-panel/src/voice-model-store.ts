@@ -87,8 +87,8 @@ export async function requireVoiceFiles(core: string, workspace: string, files: 
     try { await fs.lstat(path.join(voiceStoreRoot(workspace), ...file.path.split('/'))); return true; }
     catch (error) { if ((error as NodeJS.ErrnoException).code === 'ENOENT') return false; throw error; }
   }));
-  const message = `Voice models for ${appName} are not on this PC. Download them in the App card's Models row.`;
-  throw new HttpError(409, missing.length === files.length && !existing.some(Boolean) ? message : `Download voice models in the App card's Models row before continuing. Missing or damaged: ${missing.map(file => file.path).join(', ')}`);
+  const message = `Voice models for ${appName} are not on this PC. Download them in the App card's Models tab.`;
+  throw new HttpError(409, missing.length === files.length && !existing.some(Boolean) ? message : `Download voice models in the App card's Models tab before continuing. Missing or damaged: ${missing.map(file => file.path).join(', ')}`);
 }
 
 export interface VoiceDownloadOptions {

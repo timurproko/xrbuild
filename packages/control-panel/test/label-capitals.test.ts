@@ -7,7 +7,7 @@ import fs from 'node:fs';
 import path from 'node:path';
 import { test } from 'node:test';
 const REPO = path.resolve(import.meta.dirname, '../../..');
-import { HAND_STATE_STATUS, JOB_STATUS, RUN_OUTCOME_STATUS, STATUS_LISTS } from '../ui/design-system/status-words.ts';
+import { HAND_STATE_STATUS, JOB_STATUS, PREREQUISITE_STATUS, RUN_OUTCOME_STATUS, STATUS_LISTS } from '../ui/design-system/status-words.ts';
 
 const PANEL_UI = path.join(REPO, 'packages/control-panel/ui');
 const EMBEDDED = path.join(REPO, 'embedded/plugins');
@@ -83,7 +83,7 @@ test('a manifest label, hint and title start with a capital letter', () => {
 
 test('every word of the status lists starts with a capital letter and every list is drawn on the Status words page', () => {
   for (const [name, list] of Object.entries(STATUS_LISTS)) for (const [id, { word }] of Object.entries(list)) assert.match(word, /^[A-Z]/, `${name}: ${id} reads ${word}`);
-  assert.deepEqual(Object.values(STATUS_LISTS), [JOB_STATUS, RUN_OUTCOME_STATUS, HAND_STATE_STATUS]);
+  assert.deepEqual(Object.values(STATUS_LISTS), [JOB_STATUS, RUN_OUTCOME_STATUS, HAND_STATE_STATUS, PREREQUISITE_STATUS]);
 });
 
 test('the check finds a planted small-letter label', () => {

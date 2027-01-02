@@ -196,7 +196,7 @@ export function appModel(p, rp, hands) {
       const on = Object.keys(shown[index][1].when ?? {}), before = fields[index - 1];
       return shown[index][1].type === 'color' && index > 0 && on.length === 1 && on[0] === shown[index - 1][0] && before.kind === 'select' && !before.select.multiple;
     };
-    return { id: group.id, title, own, fields: fields.flatMap((field, index) => follows(index) ? [] : index + 1 < fields.length && follows(index + 1) ? [{ ...field, color: fields[index + 1] }] : [field]) };
+    return { id: group.id, title, own, required: group.required ?? [], fields: fields.flatMap((field, index) => follows(index) ? [] : index + 1 < fields.length && follows(index + 1) ? [{ ...field, color: fields[index + 1] }] : [field]) };
   });
   return { own: appOwnSections(rp), libraries, controllers: hands.length ? { running: projectRunning(p), hands } : null };
 }
