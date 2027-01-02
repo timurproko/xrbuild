@@ -8,6 +8,7 @@ import { HandEdgeCursor, KP } from '../../hands.ts';
 import type { SceneHand } from '../../scene-hands.ts';
 import { GrabTarget, PinchTarget, PokeTarget, VolumeTarget, type AnyTarget, type EventSource, type RaySource, type Target, type TargetEvent, type TargetKind } from './targets.ts';
 import { DEFAULT_TUNING, type InteractionTuning } from './tuning.ts';
+import { GlassTouches } from './glass-touch.ts';
 import { pointerProvenance } from '../../pointer-provenance.ts';
 
 const HAND_JOINTS = Array.from({ length: 21 }, (_, i) => i);
@@ -141,13 +142,12 @@ export class Interactor {
   private rearm = new Map<number, { sequence: number | null; pinch: boolean; grab: boolean; armed: Set<AnyTarget> }>();
   private visibleCapture = new Set<number>();
   private readonly pressListeners = new Set<(e: PressEvent) => void>();
-  /** Each hand's index fingertip last frame: how far in front of the glass (panel metres) and where (world). */
-  private readonly lastTip = new Map<number, { depth: number; world: THREE.Vector3 }>();
+  private readonly glassTouches = new GlassTouches();
   /** Explicit input discontinuity only. Ordinary live interaction keeps its existing policy. */
   resetRecordedInput(neutralEvidence?: (hand: SceneHand['hand']) => { pinch: boolean; grab: boolean }): void {
     this.neutralEvidence = neutralEvidence;
     for (const [id, c] of [...this.captures]) if (!this.rays.has(id)) this.end(id, c, 'lost');
-    this.memory.clear(); this.rearm.clear(); this.visibleCapture.clear(); this.lastTip.clear(); this.recordedBarrier = true;
+    this.memory.clear(); this.rearm.clear(); this.visibleCapture.clear(); this.glassTouches.clear(); this.recordedBarrier = true;
   }
 
   constructor(options: InteractorOptions = {}) {
@@ -341,7 +341,8 @@ export class Interactor {
       mem.hovered = keep;
     }
     for (const id of [...this.memory.keys()]) if (!present.has(id) && id !== MOUSE_ID) this.memory.delete(id);
-    this.touchesOnNothing(hands, unitsPerMetre);
+    const free = (id: number) => this.pressListeners.size > 0 && !this.captures.has(id) && !this.directPaused.has(id);
+    for (const t of this.glassTouches.update(hands, unitsPerMetre, free)) this.pressed({ source: 'poke', handId: t.handId, target: null, ray: t.ray });
 
     // Ray pointers: hover from each one's last ray.
     for (const p of this.rays.values()) {
@@ -372,33 +373,6 @@ export class Interactor {
       s.mouseOver = mouseTarget === t;
       s.rayOver = rayTargets.has(t);
     }
-  }
-
-  /**
-   * A free index fingertip that passes through the glass (the panel's plane, z = 0 of the hand's panel metres) toward
-   * it presses there: on a 3D display the finger meets the screen, in a headset the virtual panel in front of the board.
-   * A hand that holds or just took a target, whose ray holds one, or that coasts is not free.
-   */
-  private touchesOnNothing(hands: SceneHand[], unitsPerMetre: number): void {
-    const present = new Set<number>();
-    for (const h of hands) {
-      const id = h.hand.id, depth = h.hand.keypoints[KP.INDEX_TIP]?.[2];
-      present.add(id);
-      if (h.hand.coasting || depth === undefined) continue;
-      const last = this.lastTip.get(id);
-      this.lastTip.set(id, { depth, world: h.tip.clone() });
-      if (!last || last.depth <= 0 || depth > 0 || !this.pressListeners.size || this.captures.has(id) || this.directPaused.has(id)) continue;
-      // Along the finger (its last joint to the tip), else the way the tip moved; from a little behind the tip, so what the
-      // finger passed through on its way in lies ahead of the ray.
-      const joint = h.points[KP.INDEX_TIP - 1];
-      const along = joint ? h.tip.clone().sub(joint) : new THREE.Vector3();
-      if (along.lengthSq() < 1e-10) along.copy(h.tip).sub(last.world);
-      if (along.lengthSq() < 1e-12) continue;
-      along.normalize();
-      const origin = h.tip.clone().addScaledVector(along, -TOUCH_RAY_BACK * unitsPerMetre);
-      this.pressed({ source: 'poke', handId: id, target: null, ray: new THREE.Ray(origin, along) });
-    }
-    for (const id of [...this.lastTip.keys()]) if (!present.has(id)) this.lastTip.delete(id);
   }
 
   // ---- hands near controls (for a hand's ray) -----------------------------------------------
@@ -915,9 +889,6 @@ export class Interactor {
     return best;
   }
 }
-
-/** A fingertip's press ray starts this far behind the tip, along the finger (metres). */
-const TOUCH_RAY_BACK = 0.06;
 
 /** Sideways sampling of a poke outline for directDistance: ring spacing (metres) and samples per ring. */
 const POKE_RING_STEP = 0.005;

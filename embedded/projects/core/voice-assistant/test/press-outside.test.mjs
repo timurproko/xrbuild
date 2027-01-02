@@ -6,10 +6,7 @@ import { test } from 'node:test';
 
 const root = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..');
 if (!process.env.XRB_CORE) throw new Error('Tests require XRB_CORE');
-const core = createRequire(path.join(process.env.XRB_CORE, 'packages/react/package.json'));
 const { componentApp } = await import(pathToFileURL(createRequire(path.join(process.env.XRB_CORE, 'packages/plugin-api/index.ts')).resolve('@xr-build/react/testing')));
-const THREE = await import(pathToFileURL(core.resolve('three')));
-const { Board } = await import(pathToFileURL(core.resolve('@xr-build/ui-kit')));
 
 const call = (name, args = {}) => `<start_function_call>call:${name}{${Object.entries(args).map(([k, v]) => `${k}:${typeof v === 'string' ? `<escape>${v}<escape>` : v}`).join(',')}}<end_function_call>`;
 const controls = state => { const found = []; state.app.scene.updateMatrixWorld(true); state.app.scene.traverse(o => { if (o.userData.control === o) found.push(o); }); return found; };
@@ -20,7 +17,7 @@ const titled = (state, title) => controls(state).find(c => c.title?.text === tit
 test('Gift Workshop: a press on the empty panel, the card preview or beside the panel leaves the field; a control does its action, another field takes the focus, the pill keeps it', async () => {
   const state = await componentApp(root, { entry: '../test/typed-commands-entry.tsx' });
   try {
-    const { assistant, script } = state.exports;
+    const { assistant, script, THREE } = state.exports;
     for (let waited = 0; assistant.registry.scene !== 'gift' && waited < 100; waited++) await new Promise(resolve => setTimeout(resolve, 20));
     const say = async (sentence, output) => { script(sentence, output); await state.act(async () => { await assistant.handle(sentence, 'typed'); }); };
     await say('the teddy bear', call('choose_gift', { option: 'Teddy bear' }));
@@ -32,7 +29,7 @@ test('Gift Workshop: a press on the empty panel, the card preview or beside the 
     const play = async (frames = 1) => { await state.act(async () => { for (let i = 0; i < frames; i++) { time += 1000 / 60; state.tick(time); } }); };
     const ix = state.app.runtime.interaction;
     const from = titled(state, 'From');
-    let board; state.app.scene.traverse(o => { if (o instanceof Board) board = o; });
+    let board; state.app.scene.traverse(o => { if (o.constructor.name === 'Board') board = o; });
     const frame = board.parent;
     /** A ray straight at the board, at this point of the Card step's layout. */
     const at = (x, y) => {
