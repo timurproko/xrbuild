@@ -16,6 +16,6 @@
 
 - **Surface formats.** The page texture (BGRA or RGBA, shared with the presenter's device) is converted on the render thread by a D3D11 video processor into an NV12 texture (BT.709, limited range) per frame. The driver rejects NV12 array textures with render-target binds, so the frames context makes one texture per frame. No `Map`, no copy to system memory on the app loop.
 - **Lifetimes.** The render thread converts and queues (at most six frames); a worker sends frames to the encoder, writes packets, drains and closes the file, and sends the one terminal answer after the encoder and file are released.
-- **Cost on the app loop.** When the queue is full a frame is dropped and counted; the render thread never blocks. Debug Tests logs the page rate with recording off and on for each format and view.
+- **Cost on the app loop.** When the queue is full a frame is dropped and counted; the render thread never blocks.
 - **Stop and failure order.** Stop drains the queue, holds the last picture for a still page, writes the trailer, then releases the encoder and device. An encoder or device failure is reported and the clip is kept as a partial one with the reason.
 - **What a build lane proves.** A hosted runner without a qualifying GPU proves compile and link only. The encoders, the formats and the sustained rate are proven on a real GPU: the host tests record every offered format, mono and from a side-by-side page (a left-eye clip), and read the files back with the shipped `ffprobe` and `ffmpeg`.

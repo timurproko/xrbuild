@@ -1,4 +1,4 @@
-import { managedSettingsEndpoint } from '@app/runtime/core';
+import { managedSettingsEndpoint } from '@app/runtime';
 
 /** Managed launches use the panel's active run scope; packaged apps carry a local asset base in their document. */
 export function voiceAssetHosts(href = typeof location === 'undefined' ? '' : location.href, documentRoot = typeof document === 'undefined' ? null : document) {

@@ -11,7 +11,8 @@ interface Job {
   error?: string | null;
 }
 interface ModelFile { id: string; size: number; languages?: string[] }
-interface ModelStatus { size: number; missingSize: number; files: ModelFile[]; missing: string[]; termsAccepted: boolean; job: Job | null }
+/** `failure` is the last download's short reason, kept by the panel until the next Download. */
+interface ModelStatus { size: number; missingSize: number; files: ModelFile[]; missing: string[]; termsAccepted: boolean; job: Job | null; failure: string | null }
 const saved = new Map<string, ModelStatus>();
 const bytes = (size: number) => `${(size / 1_000_000).toFixed(1)} MB`;
 const packNames: Record<string, string> = { 'speech-en-ru-uk': 'en-ru-uk', 'speech-pl-cs-sk': 'pl-cs-sk', 'speech-fr-de': 'fr-de' };
@@ -66,11 +67,8 @@ export function VoiceModels({ projectId, onAttention }: { projectId: string; onA
       try {
         const job = await json<Job>(`/api/jobs/${jobId}`, { cache: 'no-store' });
         if (stopped) return;
-        if (!['queued', 'running'].includes(job.state)) {
-          if (job.state === 'failed') setProblem(job.error ?? 'Download failed');
-          await refresh();
-          if (job.state === 'failed') setProblem(job.error ?? 'Download failed');
-        } else setStatus(current => {
+        if (!['queued', 'running'].includes(job.state)) await refresh();
+        else setStatus(current => {
           if (!current) return current;
           const next = { ...current, job }; saved.set(projectId, next); return next;
         });
@@ -95,7 +93,7 @@ export function VoiceModels({ projectId, onAttention }: { projectId: string; onA
       const job = await json<Job>(url, { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ acceptTerms: !latest.termsAccepted }) });
       setStatus(current => {
         if (!current) return current;
-        const next = { ...current, termsAccepted: true, job }; saved.set(projectId, next); return next;
+        const next = { ...current, termsAccepted: true, job, failure: null }; saved.set(projectId, next); return next;
       });
       setProblem('');
     } catch (error) { setProblem(error instanceof Error ? error.message : String(error)); }
@@ -116,7 +114,7 @@ export function VoiceModels({ projectId, onAttention }: { projectId: string; onA
     <h3 className="ds-section-label">Models</h3>
     <Notice tone={status?.job ? 'info' : status && !status.missing.length ? 'ok' : 'warn'}
       message={status?.job ? `Downloading voice models: ${percent}% of ${bytes(progress?.total ?? status.missingSize)}`
-        : status ? <><Badge tone={status.missing.length ? 'warn' : 'ok'}>{status.missing.length ? 'Prerequisite' : 'On this PC'}</Badge> {status.missing.length ? 'Voice models for this app are not on this PC: ' : ''}{bytes(status.missing.length ? status.missingSize : status.size)}{detail ? ` · ${detail}` : ''}{status.missing.length > 0 ? <><br /><a style={{ whiteSpace: 'nowrap' }} href={GEMMA_TERMS_URL} target="_blank" rel="noopener noreferrer">Read the terms</a></> : null}</>
+        : status ? <>{status.missing.length ? <><Badge tone="warn">Prerequisite</Badge> </> : null}{status.missing.length ? 'Voice models for this app are not on this PC: ' : ''}{bytes(status.missing.length ? status.missingSize : status.size)}{detail ? ` · ${detail}` : ''}{status.missing.length > 0 && status.failure ? <><br /><span className="field-error">{status.failure}</span></> : null}{status.missing.length > 0 ? <><br /><a style={{ whiteSpace: 'nowrap' }} href={GEMMA_TERMS_URL} target="_blank" rel="noopener noreferrer">Read the terms</a></> : null}</>
           : 'Voice models'}
       value={status?.job ? <Button size="sm" onClick={() => void cancel()}>Cancel</Button>
         : status && !status.missing.length ? <IconButton size="sm" icon="folder" label="Open models folder" tooltip="Open models folder" onClick={() => void openFolder()} />

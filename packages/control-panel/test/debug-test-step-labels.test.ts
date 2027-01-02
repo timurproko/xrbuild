@@ -67,7 +67,7 @@ test('Debug Tests puts the running run before the saved results', () => {
 });
 
 test('Debug Tests labels the one step of a one-step test from a run of all its steps', () => {
-  const recordings = spec('voice-microphone');
-  assert.deepEqual(words(stepLabels(recordings, [run('all', 'failed', null, [], undefined, 'voice-microphone')], null)), { headset: 'Failed' });
-  assert.deepEqual(words(stepLabels(recordings, [run('all', 'incomplete', 'headset', ['headset'], { headset: 'recorded' }, 'voice-microphone')], null)), { headset: 'Done' });
+  const recordings = spec('recordings');
+  assert.deepEqual(words(stepLabels(recordings, [run('all', 'failed', null, [], undefined, 'recordings')], null)), { capture: 'Failed' });
+  assert.deepEqual(words(stepLabels(recordings, [run('all', 'incomplete', 'capture', ['capture'], { capture: 'recorded' }, 'recordings')], null)), { capture: 'Done' });
 });

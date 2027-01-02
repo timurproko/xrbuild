@@ -69,7 +69,7 @@ export class VideoService {
     return { phase: this.current?.phase ?? 'idle', id: this.current?.record.id ?? null, elapsedMs: this.current ? Date.now() - this.current.startedAt : 0, available: !reason, reason };
   }
 
-  /** Starts a clip in the Recorder's chosen format, or in `format` when a caller (the Debug Tests comparison) asks for one. */
+  /** Starts a clip in the Recorder's chosen format, or in `format` when a caller asks for one. */
   async start(format?: VideoFormat): Promise<VideoRecord> {
     const run = this.ports.run();
     if (this.current || this.reserved) throw new HttpError(409, 'A video is already being recorded');

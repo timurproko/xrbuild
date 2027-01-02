@@ -39,7 +39,7 @@ import { type DiscoverySnapshot } from './plugin-discovery.ts';
 import { cleanWorkingCache } from './cache-maintenance.ts';
 import { requireProjectOutput } from './project-build.ts';
 import { assertUserRoot, assertWritablePath } from './project-access.ts';
-import { downloadVoiceFiles, missingVoiceFiles, requireVoiceFiles, selectVoiceFiles, voiceFiles, voiceStoreRoot } from './voice-model-store.ts';
+import { downloadVoiceFiles, missingVoiceFiles, requireVoiceFiles, selectVoiceFiles, VOICE_RETRY_DELAYS_MS, voiceFailureReason, voiceFiles, voiceStoreRoot } from './voice-model-store.ts';
 import { acceptGemmaTerms, gemmaTermsAccepted } from './voice-terms.ts';
 import { projectComponentGroups } from './component-settings.ts';
 import { completeCoreCopiesInstall, copyDifference, coreCopiesOutOfDate, editedCoreCopies, refreshCoreCopies } from './core-copies.ts';
@@ -489,6 +489,9 @@ export class Panel {
   /** the private integration workspace (plugins, dependencies, packages and generated state) */
   readonly workspace: string;
   voiceTermsDirectory = dataDir();
+  voiceRetryDelays = VOICE_RETRY_DELAYS_MS;
+  /** Each app's last failed voice-model download reason, kept for its Models row until the next Download. */
+  private readonly voiceDownloadFailures = new Map<string, string>();
   /** project repository root (projects, layout and app package workspace) */
   readonly projects: string;
   /** User workspaces created by the panel may create their initial lockfile on first install. */
@@ -2868,18 +2871,25 @@ export class Panel {
       if (method === 'GET') {
         const missing = await missingVoiceFiles(this.repo, this.workspace, files);
         const job = this.jobs.list().findLast(item => item.kind === 'voice-model-download' && item.projectId === p.id && ['queued', 'running'].includes(item.state));
-        sendJson(res, 200, { size: files.reduce((sum, file) => sum + file.size, 0), missingSize: missing.reduce((sum, file) => sum + file.size, 0), files: files.map(({ id, size, languages }) => ({ id, size, languages })), missing: missing.map(file => file.id), termsAccepted: await gemmaTermsAccepted(this.voiceTermsDirectory), job: job ? jobSummary(job) : null });
+        sendJson(res, 200, { size: files.reduce((sum, file) => sum + file.size, 0), missingSize: missing.reduce((sum, file) => sum + file.size, 0), files: files.map(({ id, size, languages }) => ({ id, size, languages })), missing: missing.map(file => file.id), termsAccepted: await gemmaTermsAccepted(this.voiceTermsDirectory), job: job ? jobSummary(job) : null, failure: job ? null : this.voiceDownloadFailures.get(p.id) ?? null });
       } else {
         const body = await readJson<{ acceptTerms?: unknown }>(req);
         if (body.acceptTerms === true) await acceptGemmaTerms(this.voiceTermsDirectory);
         else if (!await gemmaTermsAccepted(this.voiceTermsDirectory)) throw new HttpError(400, 'Accept the Gemma Terms of Use before downloading');
         const job = this.startJob('voice-model-download', p.id, 'Download voice models', async ctx => {
           let lastPercent = -1;
-          await downloadVoiceFiles(this.repo, this.workspace, files, { signal: ctx.signal, progress: event => {
-            const percent = Math.floor(event.loaded * 100 / event.total);
-            if (percent !== lastPercent) { lastPercent = percent; ctx.line(`stage: downloading voice models [${event.loaded}/${event.total}] ${event.file}`); }
-          } });
+          try {
+            await downloadVoiceFiles(this.repo, this.workspace, files, { signal: ctx.signal, retryDelays: this.voiceRetryDelays, log: ctx.line, progress: event => {
+              const percent = Math.floor(event.loaded * 100 / event.total);
+              if (percent !== lastPercent) { lastPercent = percent; ctx.line(`stage: downloading voice models [${event.loaded}/${event.total}] ${event.file}`); }
+            } });
+          } catch (error) {
+            // Set before the job ends, so the Models row reads it as soon as it sees the failure.
+            if (!ctx.signal?.aborted) this.voiceDownloadFailures.set(p.id, voiceFailureReason(error));
+            throw error;
+          }
         });
+        this.voiceDownloadFailures.delete(p.id);
         sendJson(res, 202, jobSummary(job));
       }
       return true;

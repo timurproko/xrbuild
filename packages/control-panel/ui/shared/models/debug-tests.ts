@@ -23,8 +23,12 @@ export interface CheckRun extends CheckSelection {
   finalized?: number;
   outcome: 'running' | 'recorded' | 'failed' | 'incomplete' | 'stopped' | 'interrupted';
   appLabel?: string;
-  /** Where the current step is among its questions and instructions to act on; `current` is -1 before the first. */
-  substeps?: { count: number; current: number };
+  /**
+   * The whole test as one row of dots: one for each question or instruction to act on and one for a step with none.
+   * `count` is its length, `current` the dot in progress and `step` the current step's own dots, shown alone when the row
+   * does not fit.
+   */
+  substeps?: { count: number; current: number; step?: { from: number; count: number } };
   /** The check is in a wait or a measurement the person can end with Next. */
   canAdvance?: boolean;
   current: string | null; completed: string[]; instruction: string; attempt: number;

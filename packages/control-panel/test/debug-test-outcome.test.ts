@@ -78,33 +78,6 @@ test('a check that names its own result broken fails with what it found, and one
   assert.deepEqual([clean.saved.outcome, clean.report.reason], ['recorded', undefined]);
 });
 
-// XR2-979 review, and the documented rule that a result the run never got leaves it incomplete: a Video part that still finds a recorder running at teardown is failed with that reason, and one whose library could not be read is incomplete.
-test('the selected Video part saves a failed outcome with its teardown reason, and an unread library leaves it incomplete', async t => {
-  let outcome: { faults?: string[]; missing?: string[] } = { faults:['Video teardown: the recorder is still recording.'] };
-  const finish = await debugTests(t, async (run, io) => { io.part(run.part); io.measurements({ phases:[], ...outcome }); return []; });
-  const body = {check:'recordings',part:'video',platform:'desktop',app:'bundled:launcher'}, broken = await finish(body);
-  assert.deepEqual([broken.saved.outcome, broken.report.outcome, broken.report.reason], ['failed', 'failed', 'Video teardown: the recorder is still recording.']);
-  outcome = { missing:['Video teardown: the library could not be read.'] };
-  const gap = await finish(body);
-  assert.deepEqual([gap.saved.outcome, gap.report.outcome, gap.report.reason], ['incomplete', 'incomplete', 'Video teardown: the library could not be read.']);
-
-  // Each Video result the check could not observe leaves the run incomplete; each it observed wrong fails it; a run with neither stays recorded.
-  for (const [result, saved, reason] of [
-    [{ missing:['Video: this PC records no video format.'] }, 'incomplete', 'Video: this PC records no video format.'],
-    [{ missing:['Video 2D: the display cannot switch to 2D.', 'Video 3D: the display cannot switch to 3D.'] }, 'incomplete', 'Video 2D: the display cannot switch to 2D. Video 3D: the display cannot switch to 3D.'],
-    [{ missing:['Video H.264 3D: the panel did not name the host program to decode with.'] }, 'incomplete', 'Video H.264 3D: the panel did not name the host program to decode with.'],
-    [{ missing:['Video resize: the display kept its mode and size, so the clip was not resized.'] }, 'incomplete', 'Video resize: the display kept its mode and size, so the clip was not resized.'],
-    [{ faults:['Video H.264 2D: not listed in Recordings after it stopped.'] }, 'failed', 'Video H.264 2D: not listed in Recordings after it stopped.'],
-    [{ faults:['Video app end: the clip was not saved after the app closed.'] }, 'failed', 'Video app end: the clip was not saved after the app closed.'],
-    [{ faults:['Video HEVC 3D: stored as h264, not the hevc that was asked for.'] }, 'failed', 'Video HEVC 3D: stored as h264, not the hevc that was asked for.'],
-    [{}, 'recorded', undefined],
-  ] as const) {
-    outcome = { ...result };
-    const finished = await finish(body);
-    assert.deepEqual([finished.saved.outcome, finished.report.outcome, finished.report.reason], [saved, saved, reason], saved);
-  }
-});
-
 // The ask (XR2-1238): a run that took no valid reading reads incomplete, with what was not valid as its reason, and a broken
 // result still fails it. A check names those readings as its measurements' missing; these are what the Headset stereo photos
 // test gives for a mono fallback photo and a VR photo with neither box seen (eyes-check.test.mjs owns that it does).
@@ -161,17 +134,4 @@ test('a long run log pastes whole in Output and a file that is not text is liste
   assert.ok(Buffer.byteLength(lines.join('\n')) > 800 * 1024, 'the log is close to the largest a run writes');
   for (const line of [lines[0], lines[5500], lines.at(-1)!]) assert.ok(text.includes(line), 'the whole log is pasted');
   assert.match(text, /===== Not included; attach these files from the run's folder \(folder icon below\) =====\nphoto-1\.png \(2\.9 KB\)/);
-});
-
-test('on All steps a Video gap marks only Video incomplete and a Video fault only Video failed, with Photo and Hands done', async t => {
-  let video: { faults?: { part: string; text: string }[]; missing?: { part: string; text: string }[] } = {};
-  const finish = await debugTests(t, async (run, io) => { io.part('capture'); io.reading(photo); io.reading(takes.opened); io.part('video'); io.measurements({ phases:[], ...video }); return []; });
-  const body = {check:'recordings',part:'all',platform:'desktop',app:'bundled:launcher'};
-  const note = { part:'video', text:'Video H.264 2D: the stored clip could not be fetched.' };
-  for (const [found, step, outcome, reason] of [[{ missing:[note] }, 'incomplete', 'incomplete', note.text], [{ faults:[note] }, 'failed', 'failed', note.text], [{}, 'recorded', 'recorded', undefined]] as const) {
-    video = found;
-    const { saved, report } = await finish(body);
-    assert.deepEqual([saved.steps, saved.outcome], [{ capture:'recorded', video:step }, outcome], step);
-    assert.deepEqual([report.steps, report.outcome, report.reason], [{ capture:'recorded', video:step }, outcome, reason], `${step} in the archived report`);
-  }
 });

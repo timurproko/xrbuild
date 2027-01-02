@@ -72,7 +72,6 @@ export function benchCommandsFor(check, part = 'all') {
  */
 export function buildNeedsFor(check, part = 'all') {
   if (check === 'cameraview') return ['host', 'hand-tracker'];
-  if (check === 'recordings' && (part === 'all' || part === 'video')) return ['host'];  // Video records through the host; Photo and Hands do not need it built
   if (check === 'record') return ['camera-recorder', 'bench-hands'];
   if (check === 'turn' || check === 'tune') return ['host', 'hand-tracker', 'camera-recorder', 'bench-hands', 'ascendis'];
   if (check === 'shake' && SHAKE_VARIANTS.some(v => v.layer && (part === 'all' || v.file === part))) return ['smoothing'];

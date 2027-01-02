@@ -16,8 +16,9 @@ test('the test window shows an unexpected failure without naming a preparation s
   t.after(() => app.close());
   await withBrowser(async ({ navigate, evaluate, send }) => {
     await send('Emulation.setDeviceMetricsOverride', { width: 900, height: 760, deviceScaleFactor: 1, mobile: false });
-    await navigate(`${app.url.replace(/\/$/, '')}/gallery/fixtures/dialogs.html?state=test-layout-failed`, "document.documentElement.dataset.fixtureReady === 'true'");
+    await navigate(`${app.url.replace(/\/$/, '')}/gallery/fixtures/dialogs.html?state=test-unknown`, "document.documentElement.dataset.fixtureReady === 'true'");
     const text = await evaluate("document.querySelector('dialog[open]')?.innerText") as string;
+    assert.match(text, /The test could not continue/);
     assert.match(text, /See the log for details/);
     assert.doesNotMatch(text, /Prepare test|Preparation|Package build failed/);
     if (process.env.XRB_EVIDENCE_DIR) {

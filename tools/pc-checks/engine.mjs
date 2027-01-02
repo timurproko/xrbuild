@@ -37,7 +37,7 @@ import { captureInstalledPackage } from './installed-package.mjs';
 import { wakeCheck } from './wake.mjs';
 import { connectionCheck, panelAdb } from './connection.mjs';
 import { YES_NO, yesNoOther, isYes } from './answers.mjs';
-import { recordingsCheck, WAIT_S as RECORDER_WAIT_S } from './recordings-check.mjs';
+import { recordingsCheck } from './recordings-check.mjs';
 import { eyesCheck } from './eyes-check.mjs';
 import { isWakeEvidence } from './wake-evidence.mjs';
 import { CAMERA_IMAGES, INPUT_VARIANTS, SETTLE_S, SHAKE_SYNC, SHAKE_VARIANTS, SMOOTHING, lowest, pacingSummary, phaseSummary, sampleTable, settledTimeline, signed,
@@ -92,7 +92,7 @@ export const CHECKS = [
   { id: 'mode', number: 17, title: 'Headset VR and MR', seconds: 8, about: s => `starts in MR over cable with XR Build Dev and the Dev server, checks VR, then returns to MR; up to two minutes worn, with ${s} s per appearance`, minutes: 5 },
   { id: 'inputs', number: 18, title: 'Headset Hands and Controllers', seconds: 40, about: s => `starts the test copy of the app on the Quest three times (Hands only, Controllers only, Both), holding each for ${s} s while you pick up and put down controllers and raise your hands, and logs which hands, controllers and only-tracked controllers the session reported`, minutes: 6 },
   { id: 'installed-package', number: 19, title: 'Installed Windows package', seconds: 60, about: s => `runs the installed executable, waits for hands, then records ${s} s and its fresh host log`, minutes: 7 },
-  { id: 'recordings', number: 24, debugOnly: true, title: 'Recorder photo, Hands and video', about: () => 'takes a photo of the running app, where the app supports it a short Hands recording while you move a hand, and a short video; reads each back from the Recordings library and says what was stored' },
+  { id: 'recordings', number: 24, debugOnly: true, title: 'Recorder photo and Hands', minutes: 3, about: () => 'takes a photo of the running app and, where the app supports it, a short Hands recording while you move a hand; reads both back from the Recordings library and says what was stored' },
   { id: 'eyes', number: 25, debugOnly: true, title: 'Headset stereo photos', about: () => `takes a Recordings photo in VR, MR and VR again on the Quest over the cable and over Wi-Fi (XR Build Dev, Dev server), says for each VR photo whether the eyes differ and which side its left-only magenta and right-only cyan box landed in, and whether the MR photo is the Quest's own picture with the room; up to five minutes worn`, minutes: 10 },
   { id: 'webxr-hands', number: 26, debugOnly: true, title: 'WebXR Hands recording', minutes: 15, about: () => 'records a short Hands take in the Browser (ending that run mid-take) and in MR and VR on the Quest over Cable and Wi-Fi, reads each back and logs a refused source with its reason; a lane this Quest cannot run is skipped and named' },
   { id: 'handlook', number: 20, title: 'Hand appearance', minutes: 6, about: () => 'compares hand appearance and touch in VR and MR' },
@@ -114,8 +114,6 @@ function captureSeconds(check, part) {
 export const catalog = () => CHECKS.map((check, index) => ({ id: check.id, title: check.title, number: numberOf(check, index), parts: partsFor(check.id).map(part => ({...part, seconds:captureSeconds(check, part.id)})), platforms: platformsFor(check.id) }));
 const secondsOf = (id, options) => options.seconds ?? CHECKS.find(c => c.id === id).seconds;
 
-/** Runs `work` as an owned-only check would, so a test drives AppRun's real owned Stop. */
-export const asOwnedCheck = work => execution.run({ ownedOnly: true, jobs: new Map() }, work);
 const wants = (options, part) => !options.part || options.part === 'all' || options.part === part;
 function begin(options, part) {
   if (!wants(options, part)) return false;
@@ -270,17 +268,6 @@ export class AppRun {
     this.platformSwitch = null;
     // While the check runs the app with a Hands preset of its own: the saved Run values it replaced, and the preset it chose.
     this.handSwitch = null;
-    // The moment a check's Play-to-result budget ends (its owned cleanup gets 15 s more), or null for no budget.
-    this.by = null; this.cleaning = false; this.stopping = null;
-  }
-
-  // Each request ends with the budget and none starts after it; only the owned app's close still runs, each request cut at 10 s.
-  left(ms) {
-    if (!this.by) return ms;
-    const room = this.by + 15000 - Date.now();
-    if (this.cleaning) return Math.max(1, Math.min(ms, Math.max(room, 10000)));
-    if (room <= 0) throw new Error('The limit from Play ran out.');
-    return Math.min(ms, room);
   }
 
   note(text) { this.log.say(`[${clock()}] ${text}`); }
@@ -293,7 +280,7 @@ export class AppRun {
     }
     this.waiting(text, progress);
   }
-  async state() { return api(this.port, 'GET', '/api/run/state', undefined, this.left(120000)); }
+  state() { return api(this.port, 'GET', '/api/run/state'); }
 
   async stopAny() {
     const state = await this.state();
@@ -303,16 +290,14 @@ export class AppRun {
     await this.stopRun();
   }
 
-  /** Asks the panel to stop the app it runs and waits up to 30 s for it to close; true when a stop was sent, false when there was no run of this check to stop. */
-  stopRun() { return this.stopping ??= this.stop().finally(() => { this.stopping = null; }); }
-
-  async stop() {
+  /** Asks the panel to stop the app it runs and waits up to 30 s for it to close. */
+  async stopRun() {
     if (context().ownedOnly) {
       const state = await this.state();
-      if (state.phase === 'idle' || !this.started || state.projectId !== this.project?.id) return false;
-      await api(this.port, 'POST', '/api/run/stop-owned', { projectId: this.project.id, startedMs: this.startedMs ?? state.startedMs }, this.left(120000));
-    } else await api(this.port, 'POST', '/api/run/stop', {}, this.left(120000));
-    for (let i = 0; i < 60; i++) { if ((await this.state()).phase === 'idle') return true; await sleep(500); }
+      if (state.phase === 'idle' || !this.started || state.projectId !== this.project?.id) return;
+      await api(this.port, 'POST', '/api/run/stop-owned', { projectId: this.project.id, startedMs: this.startedMs ?? state.startedMs });
+    } else await api(this.port, 'POST', '/api/run/stop', {});
+    for (let i = 0; i < 60; i++) { if ((await this.state()).phase === 'idle') return; await sleep(500); }
     throw new Error('Could not close the owned app within 30 seconds.');
   }
 
@@ -324,10 +309,10 @@ export class AppRun {
   async start({ handTimeline, launch }, again = false) {
     this.timeline = { id: null, phase: null };
     await this.stopAny();
-    let view = await api(this.port, 'GET', `/api/projects/${this.id}/portable-run`, undefined, this.left(120000));
+    let view = await api(this.port, 'GET', `/api/projects/${this.id}/portable-run`);
     if (view.platform !== 'desktop') view = await this.runOnDesktop(view);
     const body = { receipt: view.receipt, ...(handTimeline ? { handTimeline: true } : {}), ...(launch ?? {}) };
-    const started = await api(this.port, 'POST', `/api/projects/${this.id}/run`, body, this.left(600000)).catch(error => {
+    const started = await api(this.port, 'POST', `/api/projects/${this.id}/run`, body, 600000).catch(error => {
       if (launch && /presentNextRefresh|syncRender/.test(error.message)) throw new Error('This XR Build cannot start the app with the present option yet. Use Update in the panel menu, then run this again.');
       throw handTimeline && /handTimeline/.test(error.message) ? new Error('This XR Build has no hand timeline yet. Use Update in the panel menu, then run this again.') : error;
     });
@@ -337,12 +322,11 @@ export class AppRun {
     let last = '', state;
     for (;;) {
       if (Date.now() - begun > 20 * 60000) throw new Error(`${this.label} did not start within 20 minutes.`);
-      this.left(1);
       state = await this.state();
       if (state.phase === 'running' && state.projectId === this.project.id && state.status) break;
       let job = null;
       if (jobId && state.phase === 'idle') {
-        job = await api(this.port, 'GET', `/api/jobs/${jobId}`, undefined, this.left(120000)).catch(() => null);
+        job = await api(this.port, 'GET', `/api/jobs/${jobId}`).catch(() => null);
         if (job && ['failed', 'cancelled'].includes(job.state)) throw new Error(`The panel could not start ${this.label}: ${job.error ?? job.state}. ${(job.lines ?? []).slice(-3).join(' | ')}`);
       }
       const line = job && job.state !== 'done' ? `Preparing ${this.label} (it builds first if it needs to)` : `${this.label} is ${state.phase}`;
@@ -848,9 +832,8 @@ export class AppRun {
   /** Closes the app if this run started it, then reads its panel log lines and its host.log. */
   async close() {
     let panelLines = [];
-    this.cleaning = true;
     if (this.started) {
-      try { panelLines = ((await api(this.port, 'GET', '/api/run', undefined, this.left(120000))).log ?? []).filter(line => line.startsWith('[panel]')); } catch { panelLines = []; }
+      try { panelLines = ((await api(this.port, 'GET', '/api/run')).log ?? []).filter(line => line.startsWith('[panel]')); } catch { panelLines = []; }
     }
     if (this.started) {
       try { await this.stopRun(); } catch (error) { if (context().ownedOnly) throw error; this.note(`Could not close ${this.label}: ${error.message}`); }
@@ -920,7 +903,7 @@ const RUNNERS = {
     return { phases: [], results: liveResults(rows), faults: selectedParts('pointer-input', options.part).flatMap(part => liveFaults(rows.filter(row => row.part === part.id)).map(text => ({ part: part.id, text }))) };
   },
   'voice-microphone': async (run, options, step) => (await import('./voice-check.mjs')).voiceMicrophoneCheck(run, step, observationIO(run, step), () => begin(options, 'headset')),
-  recordings: (run, options, step) => recordingsCheck(run, { step, api, sleep, move: MOVE, playedAt: options.playedAt, wants: part => wants(options, part), begin: part => begin(options, part), reading: context().reading }),
+  recordings: (run, options, step) => recordingsCheck(run, { step, api, sleep, move: MOVE, reading: context().reading }),
   eyes: (run, options, step) => eyesCheck(run, options, { step, api, begin, withRelaunch, seconds: secondsOf('eyes', options) }),
   'webxr-hands': async (run, options, step) => (await import('./webxr-hands-check.mjs')).webxrHandsCheck(run, options, { step, api, sleep, begin, withRelaunch, move: MOVE, reading: context().reading, launchBrowser: () => RUNNERS.launch(run, { ...options, platform: 'browser', part: 'open', keep: true }, step) }),
   async handlook(run, options, step) {
@@ -1921,7 +1904,6 @@ async function captureCheck(options) {
   if (check.id === 'launch' && options.platform === 'headset' && options.part && options.part !== 'all' && !HEADSET_LAUNCH_PARTS.includes(options.part)) throw new Error('This App launch step is for Browser and Desktop; Headset has Open app and Relaunch app.');
   if (options.platform && !platformsFor(check.id).includes(options.platform)) throw new Error('This check cannot use the selected platform.');
   const startedAt = new Date();
-  options.playedAt ??= startedAt.getTime();
   options.logFile = logFileFor(check.id, options.out, startedAt);
   if (Number.isSafeInteger(options.attempt) && options.attempt > 1) options.logFile = options.logFile.replace(/\.txt$/, `-attempt-${options.attempt}.txt`);
   const log = context().createLog?.(options.logFile) ?? new RunLog(options.logFile);
@@ -1932,7 +1914,7 @@ async function captureCheck(options) {
   const envPort = Number(process.env.XRB_PANEL_PORT) || null;
   const ports = options.port ? [options.port] : [...new Set([envPort, ...PANEL_PORTS].filter(Boolean))];
 
-  log.say(`XR Build PC check: ${check.title} (${check.id})${check.minutes ? `, about ${check.minutes} minutes` : ''}: ${check.about(options.seconds ?? check.seconds)}.`);
+  log.say(`XR Build PC check: ${check.title} (${check.id}), about ${check.minutes} minutes: ${check.about(options.seconds ?? check.seconds)}.`);
   log.record(`Started ${startedAt.toString()}`);
   log.record(`${context().ownedOnly ? '' : `Computer ${os.hostname()} | `}Windows ${os.release()} | Node.js ${process.version}`);
   log.say(`Log file: ${shownPath(options.logFile, context().ownedOnly)}`);
@@ -1989,7 +1971,6 @@ async function captureCheck(options) {
         if (['inputs','pointer-input'].includes(check.id)) fs.appendFileSync(run.headsetSource, '<meta name="app-input-diagnostics" content="counts">');
       }
     } else run = new AppRun(panel, log);
-    if (check.id === 'recordings') run.by = options.playedAt + RECORDER_WAIT_S.limit * 1000;
     if (run.copy) {
       const frozen = context().ownedOnly ? await api(panel.port, 'GET', `/api/projects/${panel.project.id.split('/').map(encodeURIComponent).join('/')}/portable-run/platform/${platform}`) : null;
       if (frozen || platform === 'headset') {

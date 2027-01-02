@@ -98,11 +98,3 @@ test('a skeleton layer test lists Smoothing', async t => {
   available = true;
   assert.deepEqual(await rows('shake'), [['smoothing', 'ready']]);
 });
-
-test('the Recorder Video step needs the host built and Photo and Hands do not', async t => {
-  const { rows, start, started } = await debugTests(t, { workspace: await builtWorkspace(t), host: async () => ({ exists: false, plugins: [] }) });
-  for (const part of ['all', 'video']) assert.deepEqual(await rows('recordings', part), [['host', 'missing', 'Not built', 'rebuild']], part);
-  assert.deepEqual(await rows('recordings', 'capture'), []);
-  assert.equal((await start('recordings')).status, 409);
-  assert.equal(started(), 0);
-});

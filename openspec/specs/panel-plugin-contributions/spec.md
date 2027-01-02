@@ -102,3 +102,13 @@ When a panel restart reloads a page, the page SHALL draw each extension's last c
 #### Scenario: Plugin removed by the update
 - **WHEN** the new panel's answer no longer names an extension the page remembered
 - **THEN** its remembered tab and run controls go
+
+#### Scenario: An Update changes a server module
+- **GIVEN** an extension contributes a status-bar tab and run control
+- **WHEN** Update changes its executed server module and restart is pending
+- **THEN** the old panel refuses the retired extension's operations while the page keeps its tab and run control disabled without saving the shortened list
+- **AND** the replacement restores them when its extension mounts
+
+#### Scenario: Restart fails
+- **WHEN** the Update restart fails and the old panel no longer serves an extension
+- **THEN** the page removes that retired extension's tab and controls

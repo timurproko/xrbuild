@@ -39,10 +39,18 @@ test('approved Models dialog requires acceptance and keeps settings available wh
       const until = async (expr: string) => { for (let i = 0; i < 200; i++) { if (await evaluate(expr)) return; await sleep(50); } assert.fail(expr); };
       await navigate(`${f.server.url}?project=launcher`, `!!document.querySelector('#component-settings')`);
       await evaluate(`document.querySelector('[data-id="launcher"]').click()`);
+      const tab = (name: string) => evaluate(`document.querySelector('[role="tab"][id^="app-subtab-"][id$="-${name}"]').click()`);
+      await until(`!!document.querySelector('[role="tab"][id^="app-subtab-"]')`);
+      await tab('performanceTab');
       const models = `document.querySelector('[aria-label="Models"]')`;
       await until(`${models}?.textContent.includes('Prerequisite')`);
       await evaluate(`${models}.scrollIntoView({ block: 'center', behavior: 'instant' })`);
       assert.match(await evaluate(`${models}.textContent`), /Speech packs 0\.1 MB/);
+      // Four small tabs, no Voice switch, and the missing models put the dot on Performance and on the card's tab.
+      assert.deepEqual(await evaluate(`[...document.querySelectorAll('[role="tab"][id^="app-subtab-"]')].map(tab => [tab.textContent, tab.dataset.dot ?? null])`),
+        [['General', null], ['Audio', null], ['Performance', 'warning'], ['Debug', null]]);
+      assert.equal(await evaluate(`!!document.querySelector('[name="componentSettings.bundled:voice-assistant.voice"]')`), false);
+      assert.equal(await evaluate(`document.querySelector('.app-settings-card [role="tab"][data-dot]:not([id^="app-subtab-"])')?.dataset.dot ?? null`), 'warning');
       await capture('voice-models-fixture-missing.png');
       await evaluate(`(() => { const original = window.fetch; window.voicePosts = 0; window.fetch = (...args) => { if (String(args[0]).endsWith('/voice-models') && args[1]?.method === 'POST') window.voicePosts++; return original(...args); }; })()`);
       await evaluate(`${models}.querySelector('button').click()`);
@@ -62,16 +70,21 @@ test('approved Models dialog requires acceptance and keeps settings available wh
       await until(`document.querySelector('[data-status-working]')?.textContent.includes('%')`);
       assert.equal(await evaluate(`document.querySelector('[data-status-working]').dataset.tooltip`), 'Downloading voice models is running: Jobs shows its progress');
       await capture('voice-models-fixture-downloading.png');
+      await tab('generalTab');
+      await evaluate(`document.querySelector('[role="tab"][id^="app-subtab-"][id$="-generalTab"]').scrollIntoView({ block: 'center', behavior: 'instant' })`);
+      await capture('voice-models-fixture-general.png');
       const listening = `document.querySelector('.app-settings-card [name="componentSettings.bundled:voice-assistant.listening"]')`;
       await evaluate(`${listening}.parentElement.querySelector('.dropdown-btn').click()`);
       await until(`!!Array.from(document.querySelectorAll('[role="option"]')).find(o => o.textContent.trim() === 'Push to talk')`);
       await evaluate(`Array.from(document.querySelectorAll('[role="option"]')).find(o => o.textContent.trim() === 'Push to talk').click()`);
       await until(`${listening}?.value === 'push'`);
+      await tab('performanceTab');
       assert.ok(await evaluate(`${models}.textContent.includes('Downloading voice models')`));
       await evaluate(`(() => { const original = window.fetch; window.fetch = (...args) => { const result = original(...args); if (String(args[0]).endsWith('/voice-models') && !args[1]?.method) return result.then(async response => { const status = await response.clone().json(); if (!status.job && !status.missing.length) await new Promise(resolve => setTimeout(resolve, 2200)); return response; }); return result; }; })()`);
       release();
-      await until(`${models}.textContent.includes('On this PC')`);
+      await until(`!!${models}.querySelector('button[aria-label="Open models folder"]')`);
       assert.match(await evaluate(`${models}.textContent`), /Speech packs 0\.1 MB/);
+      assert.equal(await evaluate(`${models}.textContent.includes('On this PC')`), false);
       assert.equal(await evaluate(`${models}.querySelector('button').getAttribute('aria-label')`), 'Open models folder');
       await capture('voice-models-fixture-ready.png');
       await evaluate(`(() => { const original = window.fetch; window.folderPosts = 0; window.fetch = (...args) => { if (String(args[0]).endsWith('/voice-models/open-folder') && args[1]?.method === 'POST') { window.folderPosts++; return Promise.resolve(new Response('{}', { status: 200 })); } return original(...args); }; })()`);
@@ -86,9 +99,35 @@ test('approved Models dialog requires acceptance and keeps settings available wh
       assert.equal(await evaluate(`${models}.querySelector('a').classList.contains('ds-button-link')`), false);
       assert.equal(await evaluate(`${models}.querySelector('a').getClientRects().length`), 1);
       await evaluate(`${models}.querySelector('button').click()`);
-      await until(`${models}.textContent.includes('On this PC')`);
+      await until(`!!${models}.querySelector('button[aria-label="Open models folder"]')`);
       assert.equal(await evaluate(`!!document.querySelector('dialog[open]')`), false);
       assert.deepEqual(await fs.readFile(path.join(f.workspace, 'models/voice-assistant', file.path)), data);
+      // When its retries end, the row keeps the reason beside Download, also after a reload, until the next press.
+      await fs.rm(path.join(f.workspace, 'models/voice-assistant', file.path));
+      f.server.panel.voiceRetryDelays = [0];
+      let requests = 0;
+      globalThis.fetch = (input, init) => input === url ? (requests++, Promise.reject(new TypeError('fetch failed', { cause: new Error('read ECONNRESET') }))) : originalFetch(input, init);
+      await navigate(`${f.server.url}?project=launcher`, `!!document.querySelector('#component-settings')`);
+      await evaluate(`document.querySelector('[data-id="launcher"]').click()`);
+      await until(`${models}?.textContent.includes('Prerequisite')`);
+      await evaluate(`${models}.querySelector('button').click()`);
+      const reason = JSON.stringify('The connection was reset (2 tries)');
+      await until(`${models}.querySelector('.field-error')?.textContent === ${reason}`);
+      assert.equal(requests, 2);
+      assert.equal(await evaluate(`!!document.querySelector('dialog[open]')`), false);
+      assert.equal(await evaluate(`${models}.querySelector('button').textContent.trim()`), 'Download');
+      await evaluate(`${models}.scrollIntoView({ block: 'center', behavior: 'instant' })`);
+      await capture('voice-models-fixture-failed.png');
+      await navigate(`${f.server.url}?project=launcher`, `!!document.querySelector('#component-settings')`);
+      await evaluate(`document.querySelector('[data-id="launcher"]').click()`);
+      await until(`${models}?.querySelector('.field-error')?.textContent === ${reason}`);
+      await evaluate(`${models}.scrollIntoView({ block: 'center', behavior: 'instant' })`);
+      await capture('voice-models-fixture-failed-reloaded.png');
+      globalThis.fetch = (input, init) => originalFetch(input === url ? `http://127.0.0.1:${address.port}/recording` : input, init);
+      await evaluate(`${models}.querySelector('button').click()`);
+      await until(`!!${models}.querySelector('button[aria-label="Open models folder"]')`);
+      assert.equal(await evaluate(`!!${models}.querySelector('.field-error')`), false);
+      assert.equal(await evaluate(`!!document.querySelector('dialog[open]')`), false);
     } finally { release(); }
   });
 });
@@ -105,6 +144,8 @@ test('approved Models row follows saved language selection and shows the real ca
     const until = async (expr: string) => { for (let i = 0; i < 200; i++) { if (await evaluate(expr)) return; await sleep(50); } assert.fail(expr); };
     await navigate(`${f.server.url}?project=launcher`, `!!document.querySelector('#component-settings')`);
     await evaluate(`document.querySelector('[data-id="launcher"]').click()`);
+    await until(`!!document.querySelector('[role="tab"][id^="app-subtab-"]')`);
+    await evaluate(`document.querySelector('[role="tab"][id^="app-subtab-"][id$="-performanceTab"]').click()`);
     const models = `document.querySelector('[aria-label="Models"]')`;
     await until(`${models}?.textContent.includes('725.3 MB')`);
     const text = await evaluate(`${models}.textContent`);
@@ -123,10 +164,12 @@ test('approved Models row follows saved language selection and shows the real ca
     }
     assert.match(await evaluate(`document.querySelector('dialog[open]').textContent`), /Voice models for launcher are not on this PC\. Download them in the App card's Models row\./);
     await evaluate(`document.querySelector('dialog[open] button').click()`);
+    await evaluate(`document.querySelector('[role="tab"][id^="app-subtab-"][id$="-audioTab"]').click()`);
     const languages = `document.querySelector('.app-settings-card [name="componentSettings.bundled:voice-assistant.languages"]')`;
     await evaluate(`${languages}.parentElement.querySelector('.dropdown-btn').click()`);
     await until(`!!Array.from(document.querySelectorAll('[role="option"]')).find(o => o.textContent.trim() === 'Polish')`);
     await evaluate(`Array.from(document.querySelectorAll('[role="option"]')).find(o => o.textContent.trim() === 'Polish').click()`);
+    await evaluate(`document.querySelector('[role="tab"][id^="app-subtab-"][id$="-performanceTab"]').click()`);
     await until(`${models}?.textContent.includes('693.5 MB')`);
     assert.match(await evaluate(`${models}.textContent`), /Speech packs 65\.7 MB/);
   });
