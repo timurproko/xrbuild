@@ -1,3 +1,4 @@
+import { randomUUID } from 'node:crypto';
 import { movable } from './next.mjs';
 import { questReason } from './parts.mjs';
 
@@ -128,9 +129,39 @@ export async function freshImmersion(run, job, api, sleep, previous, wait = {}) 
  */
 export async function launchHeadset(run, body, api, sleep, previous, wait = {}) {
   let launch = null, failure = null, pending = true;
-  api(run.port, 'POST', `/api/projects/${run.id}/headset-run`, body, 600000).then(job => { launch = job; }, error => { failure = error; }).finally(() => { pending = false; });
+  // The attempt's own id lets the panel cancel this launch before it starts, whatever became of the request.
+  const attempt = randomUUID();
+  api(run.port, 'POST', `/api/projects/${run.id}/headset-run`, { ...body, attempt }, 600000).then(job => { launch = job; }, error => { failure = error; }).finally(() => { pending = false; });
   // A request still open when the wait ends is cancelled by the caller's Stop; its rejection is already handled above.
-  const head = await freshImmersion(run, () => launch, api, sleep, previous, { over: body.connection, ...wait, pending: () => pending, failure: () => failure });
+  let head = null, thrown = null;
+  try { head = await freshImmersion(run, () => launch, api, sleep, previous, { over: body.connection, ...wait, pending: () => pending, failure: () => failure }); } catch (error) { thrown = error; }
+  if (!head) {
+    // Next or Stop before the first frame: the panel is asked to cancel this attempt, and its answer (not the request's) says whether
+    // the launch can still start. The waits here ignore the check's stop signal, which is already set when Stop is what ended the wait.
+    const settle = wait.settle ?? (ms => new Promise(resolve => setTimeout(resolve, ms)));
+    let answer = null;
+    for (let tries = 0; tries < 3 && !answer?.cancelled; tries++) {
+      answer = await api(run.port, 'POST', `/api/projects/${run.id}/headset-run-cancel`, { attempt }, 10000).catch(() => null);
+      if (!answer?.cancelled) await settle(500);
+    }
+    if (!answer?.cancelled) { run.launchUnconfirmed = true; thrown ??= new Error('The headset launch could not be cancelled in the panel, so it may still start and its disposable copy is kept.'); }
+    else {
+      // A launch that had already started is ended by the caller's owned stop once the Run is seen; a queued job is cancelled to a confirmed terminal state.
+      if (answer.started) { while (pending) { const state = await run.state(); if (state.projectId === run.project.id && state.phase !== 'idle') break; await settle(250); } }
+      const job = answer.job ?? launch?.id ?? null;
+      if (job !== null) {
+        await api(run.port, 'POST', `/api/jobs/${job}/cancel`, {}).catch(() => {});
+        let ended = false;
+        // A failed read is no answer: only a job read that says it is no longer queued or running ends the cleanup.
+        for (let until = Date.now() + (wait.terminalMs ?? 30000); Date.now() < until && !ended; ended || await settle(250)) {
+          const read = await api(run.port, 'GET', `/api/jobs/${job}`).catch(() => null);
+          ended = !!read && !['queued', 'running'].includes(read.state);
+        }
+        if (!ended) { run.launchUnconfirmed = true; thrown ??= new Error('The headset launch could not be confirmed ended, so its disposable copy is kept.'); }
+      }
+    }
+  }
+  if (thrown) throw thrown;
   return { head, job: launch };
 }
 
