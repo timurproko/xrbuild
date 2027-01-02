@@ -7,14 +7,13 @@ import { parseCalls } from './parser.ts';
 import { checkCalls, describe, normalize } from './validator.ts';
 import { Executor } from './executor.ts';
 import { matchFixedPhrase } from './fixed-phrases.ts';
+import { DONE, matchFieldPhrase } from './field-phrases.ts';
 
 /** The line FunctionGemma was trained to read ahead of the functions; the screen reaches the model as those functions. */
 export const SYSTEM_PROMPT = 'You are a model that can do function calling with the following functions';
 
 const YES = new Set(['yes', 'y', 'yep', 'yeah', 'ok', 'okay', 'sure', 'да', 'ага', 'так', 'tak', 'ja', 'jawohl', 'genau']);
 const NO = new Set(['no', 'n', 'nope', 'cancel', 'нет', 'не', 'ні', 'nie', 'nein', 'отмена']);
-/** Words that end dictation into a text field and give the voice back to commands. */
-const DONE = new Set(['done', 'finished', 'готово', 'все', 'всё', 'готов', 'zrobione', 'gotowe', 'fertig', 'готово.']);
 
 /** How long a changed control stays marked. */
 export const HIGHLIGHT_MS = 1500;
@@ -118,12 +117,15 @@ export class VoiceAssistant {
     const context = buildContext(this.registry);
     // Words said into a focused text field are the field's text, not a command; "done" gives the voice back to commands.
     if (context.dictation) {
-      if (DONE.has(word)) { this.registry.setFocus(undefined); return this.decline('Finished writing'); }
+      if (DONE.has(word)) { this.registry.control(context.dictation)?.perform({ type: 'close' }); this.registry.setFocus(undefined); return this.decline('Finished writing'); }
+      // Leaving, moving on, emptying or redoing the field are fixed phrases; any other sentence is the field's text.
+      const fieldCalls = matchFieldPhrase(sentence, this.registry);
+      if (fieldCalls) { this.emit({ type: 'matched', calls: fieldCalls }); return this.checkAndRun(fieldCalls); }
       // Each sentence adds to what the field holds, so a pause in the middle of dictation does not erase the first half.
       const held = this.registry.control(context.dictation)?.read().value;
       return this.checkAndRun([{ name: 'fill', args: { control: context.dictation, text: typeof held === 'string' && held ? `${held} ${sentence}` : sentence } }]);
     }
-    const matched = this.fixed ? matchFixedPhrase(sentence, this.registry) : undefined;
+    const matched = this.fixed ? matchFieldPhrase(sentence, this.registry) ?? matchFixedPhrase(sentence, this.registry) : undefined;
     if (matched) {
       const calls = this.settings.multi ? matched : matched.slice(0, 1);
       this.emit({ type: 'matched', calls });
@@ -144,6 +146,7 @@ export class VoiceAssistant {
   private checkAndRun(calls: RawCall[]): Outcome {
     const result = checkCalls(calls, this.registry);
     this.emit({ type: 'checked', result });
+    for (const refusal of result.refused) for (const id of refusal.missing ?? []) { const field = this.registry.control(id); field?.invalid?.(`${field.label} is needed`); }
     const refused = result.refused.map(r => r.reason);
     const [ambiguity] = result.ambiguous;
     if (ambiguity) {

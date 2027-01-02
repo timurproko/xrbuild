@@ -28,12 +28,12 @@ export const DIALOG_GLASS_FILM = .06;
 
 /** How much each glass part lifts what shows through it: raised glass is a little lighter than the space behind. */
 const LIFT: Partial<Record<VisualRole, number>> = {
-  buttonPill: 0.07, buttonRound: 0.07, segmentWell: 0, switchTrack: 0.02, sliderTrack: 0, dialKnob: 0.07,
+  buttonPill: 0.07, buttonRound: 0.07, segmentWell: 0, fieldWell: 0, switchTrack: 0.02, sliderTrack: 0, dialKnob: 0.07,
   dialTick: 0.25, sliderDetent: 0.2, robotHead: 0.08, robotNose: 0.08,
 };
 /** Recessed parts (trays and channels) are darker glass sunk into the panel; the rest are lighter, raised glass. */
 /** Recessed like the slider channels: the tab tray too, so every track-like base is one dark, sunken glass. */
-const recessed = new Set<VisualRole>(['sliderTrack', 'switchTrack', 'segmentWell']);
+const recessed = new Set<VisualRole>(['sliderTrack', 'switchTrack', 'segmentWell', 'fieldWell']);
 /** Solid white parts: switch thumb, slider fill, the marks drawn on glass. */
 const solid = new Set<VisualRole>(['sliderFill', 'dialPointer']);
 /** Wells become soft contact shadows under the raised glass. */
@@ -72,6 +72,8 @@ function geometry(role: VisualRole, input: GeometryInput): THREE.BufferGeometry 
   // The channel's rounded ends are centred on the knob's end positions, so at 0 and 1 the knob sits concentric in them.
   // The tab tray is the same thin channel plate as the slider's and the switch's.
   if (role === 'segmentWell') { const [w, h] = a; return slab(w, h, PLATE, h / 2, 0.0003); }
+  // A text field's well keeps the reference's corners, so one line and several read as the same part.
+  if (role === 'fieldWell') { const [w, h, , r] = a; return slab(w, h, PLATE, r, 0.0003); }
   if (role === 'sliderTrack') { const [l, h] = a; return slab(l - h + CHANNEL, CHANNEL, PLATE, CHANNEL / 2, 0.0003); }
   if (role === 'sliderFill') {
     if (input.shape === 'empty') return new THREE.BufferGeometry();

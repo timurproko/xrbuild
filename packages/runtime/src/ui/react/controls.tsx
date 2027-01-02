@@ -132,3 +132,20 @@ export type GlassCardProps = ComponentProps<Kit.GlassCard> & Kit.GlassCardOption
 export function GlassCard(props: GlassCardProps) {
   return <Adapter {...props} create={() => new Kit.GlassCard(props)} apply={object => object.setText(props.text)} />;
 }
+
+/**
+ * A text field. `value` is controlled: the app sets it and learns of typing through onChange `{ value, source }`. onOpen and
+ * onClose fire as it gains and loses focus; onAction `{ type: 'next' | 'end' }` when Tab or Enter leaves it. `partial`
+ * is words still being heard (grey), `dictating` shows the dictating hint and `error` a red line. Width, lines, title and
+ * placeholder are fixed at construction.
+ */
+export type TextFieldProps = ComponentProps<Kit.TextField> & Kit.TextFieldOptions & { value?: string; partial?: string; dictating?: boolean; error?: string; highlighted?: boolean };
+export function TextField(props: TextFieldProps) {
+  return <Adapter {...props} create={() => new Kit.TextField(props)} apply={object => {
+    if (props.value !== undefined && props.value !== object.value) object.setValue(props.value);
+    if (props.dictating !== undefined && props.dictating !== object.dictating) object.setDictating(props.dictating);
+    if (props.partial !== undefined && props.partial !== object.partial) object.setPartial(props.partial);
+    if (props.error !== undefined && props.error !== object.error) object.setError(props.error);
+    if (props.highlighted !== undefined) object.setHighlighted(props.highlighted);
+  }} />;
+}

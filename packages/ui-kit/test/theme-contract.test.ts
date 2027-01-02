@@ -16,6 +16,7 @@ export const controls = [
   () => new Kit.Dial('Dial'),
   () => new Kit.Trackball('Trackball', 0.056),
   () => new Kit.Dialog({ title: 'Dialog', text: 'Body' }),
+  () => new Kit.TextField({ title: 'Field', placeholder: 'Type' }),
 ];
 function graphics(object: THREE.Object3D): unknown[] {
   const result: unknown[] = [];
@@ -32,7 +33,7 @@ function targets(object: Kit.Control) {
 test('Default contract covers every visual role without constructing graphics on import', () => {
   assert.equal(Kit.resolveUiKitTheme(), Kit.defaultTheme);
   assert.equal(Kit.resolveUiKitTheme('default'), Kit.defaultTheme);
-  assert.equal(Kit.visualRoles.length, 33);
+  assert.equal(Kit.visualRoles.length, 34);
   for (const role of Kit.visualRoles) {
     assert.equal(typeof Kit.defaultTheme.visuals[role].geometry, 'function');
     assert.equal(typeof Kit.defaultTheme.visuals[role].material, 'function');

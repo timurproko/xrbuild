@@ -18,6 +18,7 @@ export { Label, wrapText, type LabelOptions } from './label.ts';
 export { Segmented } from './segmented.ts';
 export { Slider, type SliderOptions, type SliderMode } from './slider.ts';
 export { Switch } from './switch.ts';
+export { TextField, DICTATING_HINT, type TextFieldOptions } from './text-field.ts';
 export { robotHead, Trackball } from './trackball.ts';
 export { COLORS, TUNING, material, glass, roundedBox, roundedDisc, disc, approach } from './theme.ts';
 export { play, setMuted, setVolume, Glide, pitchOf } from './sound.ts';
