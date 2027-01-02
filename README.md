@@ -47,7 +47,6 @@ Use **Plugins → AI** to manage separate **This PC** and **Cloudflare** key sto
 
 The **[Debug module](docs/debug.md)** composes live diagnostic cards (frame rate and lows, session, input cameras) into workspace presets; each app picks its layouts and has a separate enable switch. Reorder any preset row without changing the default or the order in which an app combines layouts. Debug's centered Start/Stop runs a hidden diagnostic scene with varied real rendering work, not the app selected on Apps, for real frame/renderer and machine graphs without input devices or user-project changes. Its UI loads current checked sources without application-component rebuilds; the sidebar has shared tabs and a saved resizable width.
 
-The **[Calibration module](docs/calibration.md)** measures the transform between two depth cameras for hand providers, independently of Hands. It retains existing saved results and needs the optional calibration plugin and explicitly prepared native bridge for capture; opening the page starts no device.
 
 The core runs without any device: the `desktop` display shows the page in a window and the `simulated`
 or `replay` input stands in for hands. A 3D display, a hand tracker or a station platform comes from a
@@ -186,7 +185,7 @@ Their defaults are desktop/no input, without publication/signing/machine identit
 Publisher has local and explicitly configured production destinations. Optional headset tools are explicitly provisioned, never globally discovered or automatically downloaded. A first headset Build creates a private per-app local-development signing identity automatically when none exists; complete identities are reused unchanged and partial/invalid identities still block. The existing build log gives its location and backup advice; no signing setup action or prompt is needed. Keep both identity files privately backed up: a lost key prevents installed-app updates. Import UI and store/release signing remain separate follow-ups.
 User configuration, certificates, history, hand calibration/preferences and recordings stay in the selected workspace.
 Hands has no generated preview or automatic source fallback; the optional native Synthetic source is an ordinary provider.
-The core [Hands page](docs/hands.md) keeps recording playback and global settings; camera calibration is extracted separately.
+The core [Hands page](docs/hands.md) keeps recording playback and global settings.
 The [Recorder](docs/recorded-input.md#managed-mixed-input) can replay a clip's mouse and hand tracks together into one authorized running app through the existing transport. Both share ordering and time, while each kind returns live input independently after cleanup. Keyboard/text replay remains deferred. Replay starts only through the Recorder's own requests: the Recordings viewer plays and trims a take in the panel and sends nothing into a running app.
 Optional models/device runtimes are not shipped or implicitly downloaded/started.
 `check:types` validates public production TypeScript with an exact pinned strict no-emit toolchain; `test` runs it first.

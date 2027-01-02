@@ -18,7 +18,7 @@ interface Instance { resolveLayouts?(ids?: readonly string[]): Promise<{ revisio
 
 /**
  * The Debug module: the core owns the /debug/ page, its route and menu entry; the enabled plugin that exports
- * `debug-module` owns the card library, the board and the preset store. Resolved like the calibration export;
+ * `debug-module` owns the card library, the board and the preset store. Resolved like the other plugin exports;
  * with the plugin absent or disabled the page, menu entry and app page card are unavailable.
  */
 export class DebugTools {

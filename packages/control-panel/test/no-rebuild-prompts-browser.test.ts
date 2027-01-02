@@ -132,7 +132,7 @@ test('a tool page reloaded after a background failure does not announce it again
   await withBrowser(async ({ navigate, evaluate, send }) => {
     const until = async (expression: string, message: string) => { for (let i = 0; i < 250; i++) { if (await evaluate(expression)) return; await sleep(100); } assert.fail(message); };
     const notice = `document.querySelector('[data-toast-id^="background-failed-"]')`;
-    const page = new URL('/calibration/', server.url).href;
+    const page = new URL('/plugins/', server.url).href;
     await navigate(page, `${EVENTS_OPEN} && !!document.xrbConsole.jobsRevision`);
     const failed = server.panel.jobs.start('host-rebuild', null, 'Background: application components', async ctx => {
       ctx.line('src/scene.ts: error TS1005: Missing semicolon'); throw new Error('Compiler exited with status 1');
@@ -192,7 +192,7 @@ for (const clearBeforeReply of [false, true]) test(`Jobs Clear keeps Update reco
       assert.fail(label);
     };
     const ready = `document.xrbConsole?.events?.readyState===1`;
-    const page = new URL('/calibration/', server.url).href;
+    const page = new URL('/plugins/', server.url).href;
     await navigate(page, '!!document.xrbConsole', { loading: true });
     await until('!!window.captureJobsSnapshot', 'the jobs read is waiting to take a snapshot');
     await until(ready, 'the job event stream is open');

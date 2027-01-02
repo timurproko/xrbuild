@@ -245,7 +245,7 @@ test('an ordinary launch neither swaps nor notifies when a panel asset changes',
 });
 
 test('the development reload opens no event stream of its own on any panel page', { ...browser, timeout: 180000 }, async t => {
-  const pages = ['/', '/debug/', '/calibration/', '/hands/', '/design'];
+  const pages = ['/', '/debug/', '/hands/', '/design'];
   // The real core serves the SDK and three.js, so every page, Hands included, runs its own scripts and streams.
   const ordinary = await developmentPanel(t, 'dev-reload-streams-off', false, true), development = await developmentPanel(t, 'dev-reload-streams-on', true, true);
   const probes: string[] = [];

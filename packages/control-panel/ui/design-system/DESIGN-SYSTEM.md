@@ -22,7 +22,7 @@ A separate-origin standalone preview has its own browser preference; use the sam
 
 ## Design tokens
 
-Every visual value in `design-system.css` comes from a three-tier custom-property system. The panel stylesheets (`style.css`, `hands.css`, `calibration.css`, `console-layout.css`, `panel-reload.css`, `panel-extensions.css`, `design-system/*.css`) and the shared height transition in `design-system.js` use tokens, not literals.
+Every visual value in `design-system.css` comes from a three-tier custom-property system. The panel stylesheets (`style.css`, `hands.css`, `console-layout.css`, `panel-reload.css`, `panel-extensions.css`, `design-system/*.css`) and the shared height transition in `design-system.js` use tokens, not literals.
 
 1. **Primitive tokens** hold raw values and never change per theme: colour palettes (`--ds-palette-<hue>-<step>`), alphas, the spacing scale (`--ds-space-1` to `--ds-space-48`), type sizes, weights and line heights, radii, black shadows, opacity steps, durations, easing and z-index layers.
 2. **Semantic tokens** say what a value is for and are mapped from primitives once per theme: surfaces (`--ds-surface-*`), text (`--ds-text-*`), borders, interactive, selection, focus, disabled, success, warning, error and info. A new theme changes only the mappings in the light, dark and system (`prefers-color-scheme`) blocks.

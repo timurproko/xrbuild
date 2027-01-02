@@ -1,5 +1,5 @@
 import test from 'node:test';import assert from 'node:assert/strict';
-import { fitRigid,transformPoint,inversePoint,validateRigid,fitSpatialCalibration,exportSpatialCalibration,importSpatialCalibration,assertCurrentSources } from '../src/live/multiview/calibration.ts';
+import { fitRigid,transformPoint,inversePoint,validateRigid,fitSpatialCalibration,exportSpatialCalibration,importSpatialCalibration } from '../src/live/multiview/calibration.ts';
 import { inputFixture,knownTransform,sample } from './calibration-helpers.ts';
 const near=(a:number,b:number,t=1e-8)=>assert.ok(Math.abs(a-b)<t,`${a} vs ${b}`);
 test('spatial calibration recovers a proper B→A rigid transform with metric/pixel held-out residuals, never enables fusion',async()=>{
@@ -44,15 +44,14 @@ test('source serial, qualified optics, pixel/XYZ provenance and operator fixed-t
  const noDescription=inputFixture();noDescription.evidence.description='';await assert.rejects(fitSpatialCalibration(noDescription),/describe/);
 });
 test('calibration file round trips through recomputation, binds both serial/profiles, and rejects forged transform/qualification/fusion',async()=>{
- const input=inputFixture(),r=await fitSpatialCalibration(input),file=exportSpatialCalibration(r),parsed=await importSpatialCalibration(file);assert.deepEqual(parsed,r);await assertCurrentSources(parsed,input.sources.a,input.sources.b);
- const changed=structuredClone(input.sources.b);changed.firmware='different';await assert.rejects(assertCurrentSources(parsed,input.sources.a,changed),/changed/);
+ const input=inputFixture(),r=await fitSpatialCalibration(input),file=exportSpatialCalibration(r),parsed=await importSpatialCalibration(file);assert.deepEqual(parsed,r);
  const forged=JSON.parse(await file.text());forged.bToA.translationMeters.x+=0.1;await assert.rejects(importSpatialCalibration(new Blob([JSON.stringify(forged)])),/mismatch/);
  forged.bToA=r.bToA;forged.fusionEnabled=true;await assert.rejects(importSpatialCalibration(new Blob([JSON.stringify(forged)])),/spatial-only/);
  await assert.rejects(importSpatialCalibration(new Blob([new Uint8Array(65537)])),/64 KiB/);await assert.rejects(importSpatialCalibration(new Blob(['{broken'])));
 });
 test('calibration fingerprints and export/import preserve signed-zero SDK metadata',async()=>{
  const f=inputFixture();f.sources.a.depthToColor.translationMeters[1]=-0;const r=await fitSpatialCalibration(f),parsed=await importSpatialCalibration(exportSpatialCalibration(r));
- assert.ok(Object.is(parsed.input.sources.a.depthToColor.translationMeters[1],-0));assert.equal(parsed.inputSha256,r.inputSha256);await assertCurrentSources(parsed,f.sources.a,f.sources.b);
+ assert.ok(Object.is(parsed.input.sources.a.depthToColor.translationMeters[1],-0));assert.equal(parsed.inputSha256,r.inputSha256);
 });
 test('calibration export contains only target/calibration scalar schema, not arbitrary imported media fields',async()=>{
  const f=inputFixture();Object.assign(f.sources.a,{image:'data:image/png,forged',token:'forged-secret'});Object.assign(f.targets[0].a.point,{pixels:'forged-image'});

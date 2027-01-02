@@ -107,11 +107,6 @@ test('moved Debug and Calibration requests preserve main discovery behavior', { 
     { method: 'HEAD', path: '/api/debug/session/start', status: 404 },
     { method: 'DELETE', path: '/api/debug/session/start', status: 404 },
     { method: 'PATCH', path: '/api/debug/overlay', status: 404 },
-    { method: 'GET', path: '/calibration/tools', status: 404 },
-    { method: 'GET', path: '/calibration/tools/', status: 404 },
-    { method: 'GET', path: '/calibration/tools/assets/tag36h11-0.svg', status: 200, contentType: 'image/svg+xml' },
-    { method: 'GET', path: '/api/calibration/preferences/nested', status: 404 },
-    { method: 'PATCH', path: '/api/calibration/preferences/nested', status: 404 },
   ];
   for (const withJob of [false, true]) {
     const root = await temporaryDirectory(t, { prefix: withJob ? 'route-gate-job' : 'route-gate-idle' });

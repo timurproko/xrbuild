@@ -27,7 +27,6 @@ export function panelDestination(origin,page) {
   else if(page==='plugins')u.pathname='/plugins/';
   else if(page==='settings')u.pathname='/settings/';
   else if(page==='hands')u.pathname='/hands/';
-  else if(page==='calibration')u.pathname='/calibration/';
   else if(page==='debug')u.pathname='/debug/';
   else if(page==='design-system')u.pathname='/design';
   else if(['rebuild','rebuild-all','restart','update'].includes(page))u.searchParams.set('maintenance',page);
@@ -65,10 +64,9 @@ export function navigationItems(origin,tools=[],current='projects',{maintenance=
   return [{id:'projects',label:'Apps',href:panelDestination(origin,'projects')},
     {id:'hands',label:'Hands',href:panelDestination(origin,'hands')},
     ...(debug?[{id:'debug',label:'Debug',href:panelDestination(origin,'debug')}]:[]),
-    ...tools.filter(tool=>tool.id!=='design-system'&&tool.id!=='hands'&&tool.id!=='calibration'&&tool.id!=='debug'&&!isRetiredHandsTool(tool)).map(t=>({id:t.id,label:t.label,href:t.route?managedToolDestination(t.route,origin):toolDestination(t.url,origin,t.passPanelOrigin!==false)})),
+    ...tools.filter(tool=>tool.id!=='design-system'&&tool.id!=='hands'&&tool.id!=='debug'&&!isRetiredHandsTool(tool)).map(t=>({id:t.id,label:t.label,href:t.route?managedToolDestination(t.route,origin):toolDestination(t.url,origin,t.passPanelOrigin!==false)})),
     {id:'plugins',label:'Plugins',href:panelDestination(origin,'plugins')},
     {id:'settings',label:'Settings',href:panelDestination(origin,'settings')},
-    {id:'calibration',label:'Cameras',href:panelDestination(origin,'calibration')},
     ...(design?[{id:'design-system',label:'Design',href:panelDestination(origin,'design-system')}]:[]),
     // Restart, Rebuild and Update live in the status bar along the bottom (status-bar.js), and Rebuild all in its More
     // menu (the three dots first on its left), not in this menu.

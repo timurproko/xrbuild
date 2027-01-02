@@ -34,7 +34,6 @@ import { assertUserRoot, assertWritablePath } from './project-access.ts';
 import { ManagedTools } from './managed-tools.ts';
 import { createStaticFiles } from './platform/static.ts';
 import { createWorkspacePort } from './features/workspace/port.ts';
-import { createCalibrationPort } from './features/calibration/port.ts';
 import { createPanelExtensionsPort } from './features/panel-extensions/port.ts';
 import { createBrowserPolicyPort } from './features/browser-policy/port.ts';
 import { createSettingsPort } from './features/settings/port.ts';
@@ -63,7 +62,6 @@ import { TestArchive } from './debug-test-archive.ts';
 import { dataDir } from './env.ts';
 import { userProfileRoot } from './screenshots.ts';
 import { DebugSession } from './debug-session.ts';
-import { CalibrationTools } from './calibration-tools.ts';
 import { canonicalPath } from './workspace.ts';
 
 export const APP_NAME = 'ds-control-panel';
@@ -338,7 +336,6 @@ export function createServer(opts: ServerOptions = {}): PanelServer {
   panel.onPluginSourcesInvalidated = () => managedTools.invalidatePluginRuntimes();
   panel.onPluginSourcesChanged = async () => { await managedTools.navigation(); };
   const handsTools = new HandsTools(core, workspace);
-  const calibrationTools = new CalibrationTools(core, workspace, () => panel.acquireCapture('Calibration'));
   const debugTools = panel.debugTools;
   let overlayRevision = 0;
   let liveDebugOverlay: { projectId: string; channelUrl: string; startedMs: number | null; pid: number | null; layoutIds: string[]; revision: number; config: Awaited<ReturnType<typeof debugTools.resolve>> | null } | null = null;
@@ -411,7 +408,6 @@ export function createServer(opts: ServerOptions = {}): PanelServer {
   if (assetWatcher) { developmentRevision = servedRevision; shownRevision = servedRevision(); }
 
   const workspaceRoutePort = createWorkspacePort({ core, workspace, projects, kind: workspaceKind, autoRoute: !!autoRoute, panel, events, findProject, describe: project => describeProject(projects, project, panel) });
-  const calibrationRoutePort = createCalibrationPort(calibrationTools);
   const extensionRoutePort = createPanelExtensionsPort(panel);
   const browserPolicyRoutePort = createBrowserPolicyPort(panel, port);
   const headsetSetup = setupReads({ read: identity => panel.headsetPackageSetupStatus(identity), folder: path.join(workspace, 'config', 'plugins', 'platform-headset'), jobs: panel.jobs });
@@ -534,7 +530,6 @@ export function createServer(opts: ServerOptions = {}): PanelServer {
   const projectRequestTiming = new WeakMap<IncomingMessage, { received: number; wall: number; backgroundThrough: number }>();
   const featurePorts: PanelFeaturePorts = {
     debug: debugRoutePort,
-    calibration: calibrationRoutePort,
     panelExtensions: extensionRoutePort,
     browserPolicy: browserPolicyRoutePort,
     navigation: { managedTools, debugTools, developerMode: opts.developerMode === true },
@@ -590,8 +585,7 @@ export function createServer(opts: ServerOptions = {}): PanelServer {
     const staticRequest = files.resolveRevision(method, url);
     const routeSegments = url.pathname.split('/').filter(Boolean);
     const routePath = routeSegments[0] === 'api' ? routeSegments.slice(1).join('/') : routeSegments.join('/');
-    const calibrationToolPath = url.pathname.startsWith('/calibration/tools/');
-    const isFeatureRoute = routeSegments[0] === 'api' || url.pathname.startsWith('/panel-extensions/') || url.pathname.startsWith('/debug/tools/') || url.pathname.startsWith('/hands/tools/') || calibrationToolPath;
+    const isFeatureRoute = routeSegments[0] === 'api' || url.pathname.startsWith('/panel-extensions/') || url.pathname.startsWith('/debug/tools/') || url.pathname.startsWith('/hands/tools/');
     const routeMatch = isFeatureRoute ? panelRouteDispatcher.match(method, routePath) : undefined;
     const routeContext: Omit<RouteContext, 'method' | 'path' | 'params'> = { url, req, res };
     let discoveryPending = false;
@@ -916,7 +910,6 @@ export function createServer(opts: ServerOptions = {}): PanelServer {
       await schemaCopy;
       await managedTools.close();
       await handsTools.close();
-      await calibrationTools.close();
       await debugTests.close();
       await debugSession.close();
       await debugTools.close();

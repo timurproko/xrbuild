@@ -16,7 +16,7 @@ test('Jobs counts are smaller and bold; console tabs fit their content without c
   await new Promise<void>(resolve => panel.server.listen(panel.port,'127.0.0.1',resolve));
   onTeardown(t,()=>panel.close());
   await withBrowser(async ({ navigate, evaluate, send }) => {
-    await navigate(`${panel.url}calibration/`, `!!document.querySelector('[data-console-item=jobs]') && !!document.xrbConsole`);
+    await navigate(`${panel.url}plugins/`, `!!document.querySelector('[data-console-item=jobs]') && !!document.xrbConsole`);
     await evaluate(`document.querySelector('footer').querySelectorAll('[data-console-item]').forEach(e=>e.style.transition='none')`);
     for (const zoom of [1,1.5,2]) {
       await evaluate(`document.body.style.zoom=${zoom}`);
@@ -130,7 +130,7 @@ test('shared maintenance keeps Restart in More and shows only Update inline and 
         {role:'workspace',roles:['workspace'],state:'ok',error:null,defaultBranch:'main',changes:[{sha:'c'.repeat(40),name:'Three',body:'',at:new Date().toISOString(),pull:null}]}]}));
       return original(url,init);};}`});
     // A page without its own maintenance logic (Apps pushes its own states too), so only the bar's reads decide.
-    await navigate(new URL('/calibration/',panel.url).href,`document.querySelectorAll('[data-status-item]').length===2 && !!document.xrbConsole`,{loading:true});
+    await navigate(new URL('/plugins/',panel.url).href,`document.querySelectorAll('[data-status-item]').length===2 && !!document.xrbConsole`,{loading:true});
     await until(`${items}.join()==='restart:false,update:true'`);
     // Asked for: Update's tooltip says what its dialog's header does, the new changes on Core and Workspace together.
     await until(`document.querySelector('[data-status-item="update"]').dataset.tooltip!=='Checking for updates'`);
@@ -357,7 +357,7 @@ test('a Debug test blocks Restart and Rebuild and queues Update as a running app
     const idle=(seen:string)=>seen==='available / available';
     const until=async(test:(seen:string)=>boolean,message:string)=>{let seen='';for(let i=0;i<100;i++){seen=await evaluate(blockers);if(test(seen))return;await sleep(30);}assert.fail(`${message}: ${seen}`);};
     const ready=`!!document.xrbConsole && !!document.querySelector('[data-status-menu="more"]')`;
-    await navigate(new URL('/calibration/',panel.url).href,ready,{loading:true});
+    await navigate(new URL('/plugins/',panel.url).href,ready,{loading:true});
     await until(idle,'Restart and Rebuild start available');
     // The hold Debug Tests takes for each test from its preparation on (server.ts passes it as its hold).
     const release=panel.panel.acquireTestCapture();
@@ -399,7 +399,7 @@ test('More offers Restart to an up-to-date panel and during a starting launch, a
     const blockers=`(()=>{if(document.querySelector('.ds-status-more-menu').hidden)document.querySelector('[data-status-menu="more"]').click();
       return ['[data-status-item="restart"]','[data-status-more="rebuildAll"]'].map(selector=>{const item=document.querySelector(selector);return item.getAttribute('aria-disabled')==='true'?item.dataset.tooltip:'available';}).join(' / ')})()`;
     const until=async(expected:string,message:string)=>{let seen='';for(let i=0;i<100;i++){seen=await evaluate(blockers);if(seen===expected)return;await sleep(30);}assert.fail(`${message}: ${seen}`);};
-    await navigate(new URL('/calibration/',panel.url).href,`!!document.xrbConsole && !!document.querySelector('[data-status-menu="more"]')`,{loading:true});
+    await navigate(new URL('/plugins/',panel.url).href,`!!document.xrbConsole && !!document.querySelector('[data-status-menu="more"]')`,{loading:true});
     await until('available / available','an up-to-date panel offers Restart as it offers Rebuild');
     phase('starting');
     await until('available / Stop the running app first','a launch still starting leaves Restart available');
@@ -451,7 +451,7 @@ test('the Restarting label takes the Update item\'s place at the right end: spin
       if(route==='/api/update/available')return Promise.resolve(Response.json({available:true,core:{available:true,branch:'main'}}));
       return original(url,init);};}`});
     const until=async(expr:string)=>{for(let i=0;i<100;i++){if(await evaluate(expr))return;await sleep(30);}assert.fail(expr);};
-    await navigate(new URL('/calibration/',panel.url).href,`!!document.xrbStatusBar && !!document.xrbConsole`,{loading:true});
+    await navigate(new URL('/plugins/',panel.url).href,`!!document.xrbStatusBar && !!document.xrbConsole`,{loading:true});
     await until(`(()=>{const u=document.querySelector('[data-status-item="update"]');return !!u&&!u.hidden&&u.dataset.needed==='true';})()`);
     const place=(mark:string,text:string)=>evaluate(`(()=>{const m=document.querySelector(${JSON.stringify(mark)}).getBoundingClientRect(),l=document.querySelector(${JSON.stringify(text)}).getBoundingClientRect();
       return {markY:(m.top+m.bottom)/2,textRight:l.right,inset:document.documentElement.clientWidth-l.right};})()`);

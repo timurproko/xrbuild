@@ -40,7 +40,7 @@ test('every page offers Update for new remote commits and sends one Update reque
       };
     }` });
     const update = `document.querySelector('.ds-status-bar [data-status-item="update"]')`;
-    for (const route of ['', 'plugins/', 'settings/', 'hands/', 'calibration/', 'design']) {
+    for (const route of ['', 'plugins/', 'settings/', 'hands/', 'design']) {
       const page = route || 'Apps';
       // Update's tooltip is its dialog's header, once the list that dialog opens with is read.
       await navigate(panel.url + route, `${update}?.dataset.needed === 'true' && ${update}.checkVisibility() && ${update}.getAttribute('aria-disabled') === 'false' && ${update}.dataset.tooltip !== 'Checking for updates'`, { loading: true });

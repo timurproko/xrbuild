@@ -173,14 +173,6 @@ hide/recheck mesh and skeleton, then change transform, appearance, mesh color, l
 settings. Preparation may be asynchronous, but valid mesh must return for the chosen generation without switching acquisition.
 Stop and relaunch: the saved app preset must be unchanged and the temporary adjustments must be gone.
 
-## Independent modules
-
-Camera calibration is **not** part of Hands. Open the separate [Calibration module](calibration.md) at `/calibration/`.
-Its output is a B-to-A camera-space rigid transform, bound to both cameras' serials and exact profiles, not an app-hand offset.
-The [stable output contract](calibration.md#stable-output-contract-version-1) is available to future hand providers.
-Existing calibration code and state remain intact. Browser landmark and two-view fusion algorithms are retained,
-unwired from product pages, as source for a future provider. No such provider is implemented here.
-
 ## Recordings drawer and viewer
 
 The **Recordings** drawer sits beside Jobs, Logs and Debug. It lists the photos and Hands takes of every run as one

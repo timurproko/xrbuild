@@ -28,7 +28,7 @@ test('Jobs put Cancel before the status tag and keep all five states on two line
   const panel = await fixture(t);
   await withBrowser(async ({ navigate, evaluate, send }) => {
     await send('Emulation.setDeviceMetricsOverride', { width: 900, height: 900, deviceScaleFactor: 1, mobile: false });
-    await navigate(new URL('/calibration/', panel.url).href, ready);
+    await navigate(new URL('/plugins/', panel.url).href, ready);
     await evaluate(`(() => {
       const c=document.xrbConsole, start=Date.now()-4000;
       window.sampleJob = (state, id, fields={}) => {
@@ -124,7 +124,7 @@ test('the console opens from the status bar on every page, resizes, closes with 
   await withBrowser(async ({ navigate, evaluate, send }) => {
     const until = async (expr: string) => { for (let i = 0; i < 100; i++) { if (await evaluate(expr)) return; await sleep(40); } assert.fail(expr); };
     await send('Emulation.setDeviceMetricsOverride', { width: 1280, height: 900, deviceScaleFactor: 1, mobile: false });
-    for (const page of ['/', '/hands/', '/plugins/', '/calibration/']) {
+    for (const page of ['/', '/hands/', '/plugins/']) {
       await navigate(new URL(page, panel.url).href, ready, { loading: true });
       assert.deepEqual(await evaluate(items), ['more', 'jobs', 'log', 'debug', 'update'], `${page}: console left after More, maintenance right`);
       assert.ok(await evaluate(`(()=>{const box=s=>document.querySelector(s).getBoundingClientRect(),b=box('.ds-status-bar'),more=box('[data-status-menu="more"]'),jobs=box('[data-console-item="jobs"]'),debug=box('[data-console-item="debug"]');return jobs.left-more.right<12&&debug.right<b.left+b.width/2})()`), `${page}: console items sit on the left, right after More`);
@@ -207,7 +207,7 @@ test('the console opens from the status bar on every page, resizes, closes with 
     await send('Page.addScriptToEvaluateOnNewDocument', { source: `{
       const original=fetch;window.fetch=(url,init)=>{const route=new URL(url,location.href).pathname;return route==='/api/panel'?Promise.resolve(Response.json({outdated:false})):route==='/api/update/available'?Promise.resolve(Response.json({available:true,core:{available:true,branch:'main'}})):original(url,init)};
     }` });
-    await navigate(new URL('/calibration/', panel.url).href, ready, { loading: true });
+    await navigate(new URL('/plugins/', panel.url).href, ready, { loading: true });
     await evaluate(`document.xrbStatusBar.refresh()`);
     await until(`document.querySelector('[data-status-item="update"]').dataset.needed==='true'`);
     const look = (selector: string) => evaluate(`(()=>{const s=getComputedStyle(document.querySelector('${selector}'));return s.backgroundColor+'|'+s.boxShadow})()`);
@@ -405,7 +405,7 @@ test('the open console shrinks the workspace scrollport without adding an outer 
     const workspace = `document.querySelector('body > .ds-workspace-layout:not([hidden]), body > #hands-app > .ds-workspace-layout:not([hidden])')`;
     for (const [width, height] of [[1440, 900], [850, 740]]) {
       await send('Emulation.setDeviceMetricsOverride', { width, height, deviceScaleFactor: 1, mobile: false });
-      for (const route of ['/', '/plugins/', '/settings/', '/hands/', '/debug/', '/calibration/', '/design']) {
+      for (const route of ['/', '/plugins/', '/settings/', '/hands/', '/debug/', '/design']) {
         await navigate(new URL(route, panel.url).href, `${ready} && !!${workspace} && !!document.querySelector('link[data-ds-console-layout]')?.sheet`);
         await evaluate(`document.xrbConsole.show('debug')`);
         for (const [key, drawerHeight] of [['End', 160], ['Home', Math.round(height * .7)]] as const) {
@@ -460,7 +460,7 @@ test('the main scrollbar keeps its closed-drawer gaps below the header and above
       if(!bar)return null;const b=bar.getBoundingClientRect(),end=document.querySelector('${open ? '#ds-console' : '.ds-status-bar'}').getBoundingClientRect().top;
       return [Math.round(b.top-document.querySelector('.ds-app-bar').getBoundingClientRect().bottom),Math.round(end-b.bottom)]})()`);
     await send('Emulation.setDeviceMetricsOverride', { width: 1200, height: 833, deviceScaleFactor: 1, mobile: false });
-    for (const route of ['/', '/plugins/', '/settings/', '/debug/', '/calibration/', '/design']) {
+    for (const route of ['/', '/plugins/', '/settings/', '/debug/', '/design']) {
       await navigate(new URL(route, panel.url).href, `${ready} && !!${workspace} && !!document.querySelector('link[data-ds-console-layout]')?.sheet && !document.body.hasAttribute('data-ds-scrollbar')`);
       await evaluate(`{const filler=document.createElement('div');filler.style.cssText='height:3000px;grid-column:1/-1';${workspace}.append(filler);document.xrbConsole.hide();scrollTo(0,0)}`);
       const closed = await gaps(false);
@@ -579,7 +579,7 @@ test('More\'s checkboxes keep tab visibility across pages and follow a drag with
     const openMore = () => evaluate(`(()=>{if(document.querySelector('.ds-status-more-menu').hidden)document.querySelector('[data-status-menu="more"]').click();return true})()`);
     const tick = (id: string) => evaluate(`document.querySelector('[data-status-show="${id}"]').click()`);
     const contribute = () => evaluate(`window.recordings=document.xrbConsole.registerTab({id:'recordings',label:'Recordings'});true`);
-    await navigate(new URL('/calibration/', panel.url).href, shownReady, { loading: true });
+    await navigate(new URL('/plugins/', panel.url).href, shownReady, { loading: true });
     await contribute();
     assert.equal(await evaluate(bar), 'jobs,log,debug,recordings', 'every tab starts shown, a contributed one too');
     await openMore();
@@ -604,7 +604,7 @@ test('More\'s checkboxes keep tab visibility across pages and follow a drag with
     await tick('recordings');
     assert.equal(await evaluate(bar), 'log,recordings');
     assert.deepEqual(await evaluate(`[...document.querySelectorAll('.ds-status-bar [role=tab]')].map(t=>t.tabIndex)`), [0, -1], 'with Jobs (the current tab) hidden, the first shown tab keeps the one Tab stop');
-    for (const page of ['/calibration/', '/plugins/']) {
+    for (const page of ['/settings/', '/plugins/']) {
       await navigate(new URL(page, panel.url).href, shownReady, { loading: true });
       await contribute();
       assert.equal(await evaluate(bar), 'log,recordings', `${page}: the choice is kept`);

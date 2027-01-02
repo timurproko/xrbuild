@@ -24,7 +24,6 @@
     "embedded/plugins/hand-recorder/test/take-binary.test.mjs": [],
     "embedded/plugins/hand-recorder/test/take-views.test.mjs": [],
     "embedded/plugins/input-hands/samples/hand-tracking/test/state-ownership.test.ts": [],
-    "embedded/plugins/input-hands/test/calibration-preferences.test.ts": [],
     "embedded/plugins/platform-headset/packager/test/headset.test.mjs": [],
     "embedded/plugins/platform-headset/packager/test/identity-lifecycle.test.mjs": [],
     "embedded/plugins/platform-headset/packager/test/install.test.mjs": [],

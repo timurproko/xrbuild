@@ -1,8 +1,8 @@
-// While the product menu is open the browser loads the sections a click would open (Hands, Cameras, Debug and Apps) out of
+// While the product menu is open the browser loads the sections a click would open (Hands, Debug and Apps) out of
 // sight with speculation rules, so the click shows a page already drawn. A page loaded that way holds its writes, streams,
 // sessions and repeating reads until it is shown (shared/prerender.js, theme.js). Where the browser does not load them
 // (setting off, DevTools attached, memory pressure) the click is an ordinary navigation.
-const SECTIONS = Object.freeze({ projects: '/', hands: '/hands/', calibration: '/calibration/', debug: '/debug/' });
+const SECTIONS = Object.freeze({ projects: '/', hands: '/hands/', debug: '/debug/' });
 // Chrome prerenders up to ten pages for rules of this eagerness; each of ours is a full page, so far fewer are asked for.
 export const SECTION_PRERENDER_LIMIT = 4;
 // After the menu closes without a click the pages stay a short while for a reopen, then are dropped.
@@ -12,8 +12,8 @@ export const MAX_AGE_MS = 30000;
 // A burst of writes loads the pages again once.
 export const WRITE_SETTLE_MS = 1000;
 // Routes the page in view posts to again and again without changing what a section reads: the Hands session's status,
-// heartbeat and acknowledgements, the Cameras capture heartbeat, and log lines. Counting them would load every section again on each beat.
-const QUIET_WRITES = /^\/api\/(?:hands\/session\/|calibration\/capture$|activity$)/;
+// heartbeat, acknowledgements and log lines. Counting them would load every section again on each beat.
+const QUIET_WRITES = /^\/api\/(?:hands\/session\/|activity$)/;
 
 /** A finished request that changes what a section would show. */
 export function changesSections({ method, url }, origin) {

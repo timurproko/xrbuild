@@ -338,11 +338,11 @@ jobs:
           cache: pnpm
       - run: pnpm install --frozen-lockfile --ignore-scripts
       - run: pnpm check:types
-      - name: Find the browser for the embedded calibration browser checks
+      - name: Find the browser for the embedded browser checks
         shell: pwsh
         run: |
           $browser = @('C:/Program Files/Google/Chrome/Application/chrome.exe', 'C:/Program Files (x86)/Microsoft/Edge/Application/msedge.exe') | Where-Object { Test-Path $_ } | Select-Object -First 1
-          if (-not $browser) { throw 'An existing browser is required for embedded calibration UI checks' }
+          if (-not $browser) { throw 'An existing browser is required for embedded UI checks' }
           "XRB_TEST_BROWSER=$browser" >> $env:GITHUB_ENV
       # A scheduled or dispatched run records the owner tests' footprints; the tests run in a copy below .artifacts, which
       # the runner maps back to the repository files.
