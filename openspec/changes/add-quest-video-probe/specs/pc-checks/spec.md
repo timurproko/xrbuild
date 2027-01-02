@@ -6,7 +6,7 @@ Debug Tests SHALL offer Headset video probe tests for Cable and Wi-Fi that ask M
 
 #### Scenario: The probe touches only its own recording
 - **WHEN** a probe runs
-- **THEN** it runs only inside its Debug test, changes no device property, pairing or MR/VR behavior, does not record the generic Android screen, deletes no file on the Quest and sends Stop only for a recording it started and saw recording
+- **THEN** it runs only inside its Debug test, changes no device property, pairing or MR/VR behavior, does not record the generic Android screen, deletes no file on the Quest and sends Stop only for a recording it started and saw recording, while its own single new file is shown to be growing just before Stop
 
 #### Scenario: Start commands tried in order
 - **WHEN** a probe starts a recording

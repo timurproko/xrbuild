@@ -93,6 +93,21 @@ test('the route\'s own socket: a client that hangs up mid-recording ends the pro
   });
 });
 
+test('a probe that finishes after its test\'s result closed leaves nothing for the next test\'s result', async t => {
+  await fixture(t, async (panel, quest) => {
+    const first = panel.acquireTestCapture();
+    const running = panel.withTestCapture(() => panel.screenshotService.probeHeadsetVideo(ask(panel)));
+    while (!recordingSeen(quest)) await new Promise(resolve => setTimeout(resolve, 20));
+    const late = new AbortController(); late.abort();
+    assert.equal((await panel.settleVideoProbe(late.signal)).unconfirmed, true, 'cleanup ran out of time');
+    first();
+    await running;
+    await new Promise(resolve => setImmediate(resolve));
+    const next = panel.acquireTestCapture();
+    try { assert.deepEqual(await panel.settleVideoProbe(new AbortController().signal), { lines: [], unconfirmed: false }); } finally { next(); }
+  });
+});
+
 test('the Debug test\'s own signal, the one its Stop and Play clock fire, ends the probe and its recording', async t => {
   await fixture(t, async (panel, quest) => {
     const release = panel.acquireTestCapture(), testEnd = new AbortController();

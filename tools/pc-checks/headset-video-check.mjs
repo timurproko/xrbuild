@@ -3,6 +3,7 @@
 // what file came of it and what the file shows. It changes no headset setting and deletes nothing: the clip is copied and the
 // original stays on the Quest. Headset Video in the app stays unavailable until a log of these tests proves a route; nothing here is a
 // product capture route.
+import { existsSync } from 'node:fs';
 import { MODE_LANES } from './mode-matrix.mjs';
 import { underSteps } from './parts.mjs';
 import { YES_NO, isYes } from './answers.mjs';
@@ -22,6 +23,8 @@ export const videoWorstS = id => 45 + PLANS[id].clips.reduce((sum, item) => sum 
 /** The recording waits a test declares, for durations.mjs. */
 export const videoWaits = id => PLANS[id].clips.map(item => [`${item.label} recording`, item.seconds]);
 
+/** A path is named in the log only while the file is on disk. */
+const onDisk = file => typeof file === 'string' && existsSync(file);
 const s = ms => ms === null || ms === undefined ? 'none' : `${(ms / 1000).toFixed(1)} s`;
 const mb = bytes => `${(bytes / 1048576).toFixed(1)} MB`;
 /** Where Meta's capture service keeps its clips, written so that the saved log's path filter keeps it. */
@@ -37,19 +40,19 @@ export function probeLines(label, probe) {
   if (probe.recorder) lines.push(`      Recorder property, last read: ${probe.recorder}`);
   if (probe.fault) lines.push(`      Result: ${probe.fault}`);
   if (probe.used) lines.push(`      Start: ${probe.used}, recording seen after ${s(probe.startMs)}`);
-  if (probe.endedBy) lines.push(`      Ended: ${{ stop: 'by Stop', itself: 'by the service itself', lost: 'recorder unreadable', aborted: 'test ended' }[probe.endedBy]} after ${s(probe.recordedMs)}`);
-  if (probe.stopAnswer) lines.push(`      Stop: ${probe.stopAnswer}; finished after ${s(probe.stopMs)}`);
+  if (probe.endedBy) lines.push(`      Ended: ${{ stop: 'by Stop', itself: 'by the service itself', lost: 'recorder unreadable', aborted: 'test ended', unconfirmed: 'Stop sent, recorder not read as off' }[probe.endedBy]} after ${s(probe.recordedMs)}`);
+  if (probe.stopAnswer) lines.push(`      Stop: ${probe.stopAnswer}; waited ${s(probe.stopMs)} for the file to settle`);
   for (const file of probe.files) {
     const item = file.clip;
     lines.push(`      File: ${file.name}`, `      On the headset: internal storage, ${HEADSET_FOLDER}/${file.name}; left in place, remove it by hand if unwanted`,
       `      Size on the headset: ${mb(file.bytes)}, ${file.pulled ? 'copied' : file.problem ?? 'not copied'}`);
-    if (file.pulled && probe.folder) lines.push(`      Copy in this result: ${probe.folder}/${file.name}`);
+    if (file.pulled && onDisk(file.path) && probe.folder) lines.push(`      Copy in this result: ${probe.folder}/${file.name}`);
     if (file.pulled && file.problem) lines.push(`      Copy: ${file.problem}`);
     if (!item) continue;
     lines.push(`      Playback: ${item.playback === 'decoded' ? 'decoded (first 20 s, FFmpeg)' : item.playback === 'failed' ? `failed, ${item.problem ?? 'FFmpeg refused it'}` : `unverified, ${item.problem ?? 'the tools did not finish'}`}`);
     if (item.width) lines.push(`      Size: ${item.width}x${item.height}`, `      Frame rate: ${item.fps ?? 'unread'} fps`, `      Length: ${s(item.durationMs)}`,
       `      Tracks: ${item.tracks?.join(', ') ?? 'unread'}`, `      Stereo tag: ${item.stereo ?? 'none'}`, '      Eyes and room: not decided by the test; look at the kept frame');
-    if (file.frame) lines.push(`      Frame in this result: ${probe.folder ? `${probe.folder}/` : ''}${file.name.replace(/\.mp4$/i, '')}.png`);
+    if (onDisk(file.frame)) lines.push(`      Frame in this result: ${probe.folder ? `${probe.folder}/` : ''}${file.name.replace(/\.mp4$/i, '')}.png`);
     else if (file.frameProblem) lines.push(`      Frame: ${file.frameProblem}`);
   }
   if (probe.ambiguous?.length) lines.push(`      Left alone, not proven ours: ${probe.ambiguous.join(', ')}`);

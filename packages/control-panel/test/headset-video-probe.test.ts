@@ -163,6 +163,36 @@ test('a folder listing that fails while the clip is being tied to the recording 
   assert.equal(after.result.unresolved, true);
 });
 
+test('Stop is sent only while this run\'s own single new file is growing: a recording someone else starts, or a file that stopped growing, is left running', async t => {
+  const other = new StandInCapture();
+  other.silent = true;
+  const { result } = await probe(t, other, { sleep: async ms => { await other.sleep(ms); if (other.now >= 1000) other.recording = true; } });
+  assert.equal(stops(other), 0, 'a recorder that reads 1 with no file of ours is not ours');
+  assert.equal(result.unresolved, true);
+  assert.match(result.fault!, /a recording may still be on/);
+  assert.equal(other.recording, true);
+
+  const frozen = new StandInCapture();
+  const second = await probe(t, frozen, { sleep: async ms => { await frozen.sleep(ms); if (frozen.now >= 2000) frozen.frozen = true; } });
+  assert.equal(stops(frozen), 0, 'a file that is not growing just before Stop is not shown to be ours');
+  assert.match(second.result.fault!, /not growing just before Stop/);
+  assert.equal(callsOf(frozen, 'pull').length, 0);
+});
+
+test('the ending says Stop only once the recorder read off, and a copy is named only when it is on disk', async t => {
+  const refused = new StandInCapture();
+  refused.stopRefused = true;
+  assert.equal((await probe(t, refused)).result.endedBy, 'unconfirmed');
+  assert.equal((await probe(t, new StandInCapture())).result.endedBy, 'stop');
+
+  const missing = new StandInCapture();
+  missing.pullWritesNothing = true;
+  const { result } = await probe(t, missing);
+  assert.equal(result.files[0].pulled, false);
+  assert.equal(result.files[0].path, undefined);
+  assert.match(result.files[0].problem!, /copy is missing/);
+});
+
 test('a refused Stop and a file that never stops growing are never copied or deleted and are named', async t => {
   const refusing = new StandInCapture();
   refusing.stopRefused = true;

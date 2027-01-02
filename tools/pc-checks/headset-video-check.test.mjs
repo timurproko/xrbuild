@@ -2,12 +2,15 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { classify, observed, probeLines, videoResults, videoFaults, videoGaps, videoWorstS, VIDEO_PARTS } from './headset-video-check.mjs';
+import { mkdtempSync, rmSync, writeFileSync } from 'node:fs';
+import os from 'node:os';
+import path from 'node:path';
 import { diagnosticText } from './diagnostics.mjs';
 import { partsFor } from './parts.mjs';
 import { CHECKS } from './engine.mjs';
 
 const item = (extra = {}) => ({ durationMs: 8000, width: 1920, height: 1080, frames: 240, fps: 30, tracks: ['video h264'], stereo: null, playback: 'decoded', ...extra });
-const file = (extra = {}) => ({ name: 'Video-1.mp4', bytes: 2e6, pulled: true, frame: 'f.png', clip: item(), ...extra });
+const file = (extra = {}) => ({ name: 'Video-1.mp4', bytes: 2e6, pulled: true, path: 'C:/none/Video-1.mp4', frame: 'f.png', clip: item(), ...extra });
 const probe = (extra = {}) => ({ attempts: [{ id: 'foreground-1080', source: 'Meta metavr CLI', answer: 'exit 0: Starting service', started: true }], untried: ['service-1080', 'service-default'],
   used: 'foreground-1080', startMs: 900, recordedMs: 8000, endedBy: 'stop', stopAnswer: 'exit 0: Stopping', stopMs: 2000, device: { model: 'Meta Quest 3', build: 'B1' },
   focus: { before: 'a', during: 'a', after: 'a' }, recorder: '"0"', ambiguous: [], files: [file()], ...extra });
@@ -43,6 +46,24 @@ test('the log says the original stays on the headset and decides neither an eye 
   assert.match(lines, /Stereo tag: left-right/);
   assert.match(lines, /Eyes and room: not decided by the test; look at the kept frame/);
   assert.doesNotMatch(lines, /removed|one view|both eyes|room: likely/i);
+});
+
+test('a copy and a frame are named only while they are on disk', () => {
+  const dir = mkdtempSync(path.join(os.tmpdir(), 'hvideo-log-'));
+  try {
+    writeFileSync(path.join(dir, 'Video-1.mp4'), 'x'); writeFileSync(path.join(dir, 'Video-1.png'), 'x');
+    const here = probeLines('c', { ...probe({ files: [file({ path: path.join(dir, 'Video-1.mp4'), frame: path.join(dir, 'Video-1.png') })] }), folder: 'media/c-1' }).join('\n');
+    assert.match(here, /Copy in this result: media\/c-1\/Video-1\.mp4/);
+    assert.match(here, /Frame in this result: media\/c-1\/Video-1\.png/);
+    const gone = probeLines('c', { ...probe({ files: [file({ path: path.join(dir, 'missing.mp4'), frame: path.join(dir, 'missing.png') })] }), folder: 'media/c-1' }).join('\n');
+    assert.doesNotMatch(gone, /Copy in this result|Frame in this result/);
+  } finally { rmSync(dir, { recursive: true, force: true }); }
+});
+
+test('the ending says Stop only when the recorder was read as off', () => {
+  assert.match(probeLines('c', probe()).join('\n'), /Ended: by Stop after/);
+  assert.match(probeLines('c', probe({ endedBy: 'unconfirmed' })).join('\n'), /Ended: Stop sent, recorder not read as off/);
+  assert.doesNotMatch(probeLines('c', probe({ endedBy: 'unconfirmed' })).join('\n'), /Ended: by Stop/);
 });
 
 test('playback is decoded, failed or unverified, and a header alone is never called playing', () => {

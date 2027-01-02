@@ -426,7 +426,7 @@ export class Panel {
     this.events.emit('debug-test-hold', { held: true });
     const finish = () => {
       if (this.diagnosticOwner !== owner) return;
-      this.diagnosticOwner = null; this.diagnosticBrowser = null; release();
+      if (owner) this.videoNotes.delete(owner); this.diagnosticOwner = null; this.diagnosticBrowser = null; release();
       this.events.emit('debug-test-hold', { held: false });
       this.startQueuedUpdate();
     };
@@ -3113,7 +3113,7 @@ export class Panel {
   debugMedia: ((label: string) => Promise<string>) | null = null;
   private videoProbe: { ended: AbortController; done: Promise<unknown> } | null = null;
   /** What a probe the test ended had done, for the saved log, since its request was given up before it could answer. */
-  private videoNotes: { lines: string[]; unconfirmed: boolean }[] = [];
+  private videoNotes = new Map<object, { lines: string[]; unconfirmed: boolean }[]>();
   /**
    * The Quest video probe belongs to the Debug test that asked: it needs that test's lease, runs one at a time on that run's
    * own headset link, and ends (stopping its own recording, leaving its clip on the headset) when the request, the test or
@@ -3129,8 +3129,9 @@ export class Panel {
       tools: async () => { const host = await resolvedHostFreshness(this.repo, this.workspace); return host.exists ? path.dirname(host.exe) : null; }, signal: ended.signal }, body)
       .finally(() => { clearInterval(watch); this.videoProbe = null; });
     this.videoProbe = { ended, done };
-    done.then(result => { if (ended.signal.aborted) this.videoNotes.push(videoNote(result)); },
-      error => { if (ended.signal.aborted) this.videoNotes.push({ lines: [`Video probe: failed, ${(error as Error).message}`], unconfirmed: true }); });
+    // An outcome belongs to the test that started the probe: one that arrives after that test's result closed is dropped, never given to the next run or lane.
+    const note = (item: { lines: string[]; unconfirmed: boolean }) => { if (ended.signal.aborted && this.diagnosticOwner === owner) this.videoNotes.set(owner, [...this.videoNotes.get(owner) ?? [], item]); };
+    done.then(result => note(videoNote(result)), error => note({ lines: [`Video probe: failed, ${(error as Error).message}`], unconfirmed: true }));
     return done;
   }
   /** Ends a running video probe and waits until its own recording is stopped, so no clip is written after the test's result closes. */
@@ -3141,7 +3142,8 @@ export class Panel {
       const late = new Promise<'late'>(resolve => signal.aborted ? resolve('late') : signal.addEventListener('abort', () => resolve('late'), { once: true }));
       if (await Promise.race([probe.done.then(() => 'done' as const, () => 'done' as const), late]) === 'late') return { lines: ['Video probe: cleanup not confirmed before the time limit; its recording may still be running'], unconfirmed: true };
     }
-    const notes = this.videoNotes.splice(0);
+    const owner = this.diagnosticOwner, notes = owner ? this.videoNotes.get(owner) ?? [] : [];
+    if (owner) this.videoNotes.delete(owner);
     return { lines: notes.flatMap(note => note.lines), unconfirmed: notes.some(note => note.unconfirmed) };
   }
   get screenshotService(): ScreenshotService {

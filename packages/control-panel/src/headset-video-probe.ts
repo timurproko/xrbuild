@@ -41,7 +41,7 @@ export interface VideoProbe {
   unresolved?: boolean;
   attempts: ProbeAttempt[]; untried: string[]; used: string | null; source: string | null;
   startMs: number | null;
-  recordedMs: number | null; endedBy: 'stop' | 'itself' | 'lost' | 'aborted' | null; stopAnswer: string | null; stopMs: number | null;
+  recordedMs: number | null; endedBy: 'stop' | 'unconfirmed' | 'itself' | 'lost' | 'aborted' | null; stopAnswer: string | null; stopMs: number | null;
   /** The clip this probe's own recording made. It is copied, never removed: it stays on the headset. */
   files: ProbedFile[]; focus: { before: string | null; during: string | null; after: string | null };
   /** The headset's model and build, read-only, so a log names the firmware it answered for. */
@@ -124,7 +124,18 @@ export async function probeVideo(o: ProbeOptions): Promise<VideoProbe> {
     for (const name of found.sort()) { names.add(name); clipName ??= name; }
     if (names.size > 1) uncertain ??= 'More than one new video file appeared, so none can be tied to this recording';
   };
-  const unresolved = (stopSent = false) => { probe.unresolved = true; probe.fault = `${uncertain}; ${stopSent ? '' : 'no Stop was sent and '}none was copied`; probe.ambiguous = [...names]; clipName = null; };
+  // Stop names no recording, so it is sent only while this run's own single new file is shown to be growing just before it.
+  let lastSize: number | null = null;
+  const mayStop = async () => {
+    await claim();
+    if (!uncertain && !clipName) uncertain = 'No new video file is linked to the recording';
+    if (uncertain) return false;
+    const size = await sizeOf(clipName!), grew = lastSize !== null && size > lastSize;
+    lastSize = size;
+    if (!grew) uncertain = 'The clip was not growing just before Stop, so the recording is not shown to be this probe\'s';
+    return grew;
+  };
+  const unresolved = (stopSent = false) => { probe.unresolved = true; if (aborted()) probe.endedBy ??= 'aborted'; probe.fault = `${uncertain}; ${stopSent ? '' : 'no Stop was sent, so a recording may still be on, and '}none was copied`; probe.ambiguous = [...names]; clipName = null; };
   for (const [index, candidate] of candidates.entries()) {
     if (aborted()) break;
     const asked = now(), reply = await shell(candidate.start);
@@ -134,7 +145,7 @@ export async function probeVideo(o: ProbeOptions): Promise<VideoProbe> {
     if (reply.transportFailure !== undefined) {
       attempt.answer += '; the reply never arrived, so admission is unresolved';
       if (!aborted()) await recording();
-      probe.fault = 'A start command got no reply, so the headset may be recording; nothing was stopped, copied or started'; probe.unresolved = true;
+      probe.fault = 'A start command got no reply, so whether it started a recording is unknown; no Stop, copy or further start was sent'; probe.unresolved = true;
       return probe;
     }
     if (reply.code !== 0 || REFUSED.test(reply.stdout + reply.stderr)) continue;
@@ -149,7 +160,8 @@ export async function probeVideo(o: ProbeOptions): Promise<VideoProbe> {
       probe.fault = 'A start was accepted but no recording was seen; no Stop was sent and nothing else was started'; probe.unresolved = true;
       break;
     }
-    if (!aborted()) await claim();
+    await claim();
+    if (clipName) lastSize = await sizeOf(clipName);
     attempt.started = true;
     Object.assign(probe, { used: candidate.id, source: candidate.source, startMs: now() - asked });
     break;
@@ -164,6 +176,7 @@ export async function probeVideo(o: ProbeOptions): Promise<VideoProbe> {
     await sleep(poll);
     await claim();
     if (uncertain) { unresolved(); return probe; }
+    if (clipName) lastSize = await sizeOf(clipName);
     const state = await recording();
     if (state === null) { if (++unreadable >= 3) probe.endedBy = 'lost'; continue; }
     unreadable = 0;
@@ -173,6 +186,7 @@ export async function probeVideo(o: ProbeOptions): Promise<VideoProbe> {
   const stopped = now();
   let finalized = probe.endedBy === 'itself';
   if (!probe.endedBy) {
+    if (!await mayStop()) { unresolved(); return probe; }
     const stop = await shell(STOP);
     probe.stopAnswer = brief(stop, o.serial);
     finalized = stop.code === 0 && !REFUSED.test(stop.stdout + stop.stderr);
@@ -198,6 +212,7 @@ export async function probeVideo(o: ProbeOptions): Promise<VideoProbe> {
     if (!aborted()) probe.focus.after = await focus();
     const after = await recording();
     if (after === true) { probe.fault = 'The headset kept recording after Stop'; probe.unresolved = true; }
+    if (probe.endedBy === 'stop' && after !== false) probe.endedBy = 'unconfirmed';
     finalized = finalized && steady && after === false && !aborted();
     if (!finalized && !probe.fault) probe.fault = 'The clip was not confirmed finished, so it was not copied';
   }
@@ -215,7 +230,8 @@ export async function probeVideo(o: ProbeOptions): Promise<VideoProbe> {
       if (pulled.code !== 0) entry.problem = `the file could not be copied (${brief(pulled, o.serial)})`;
       else {
         const local = await fs.stat(target).then(stats => stats.size, () => -1);
-        entry.pulled = true; entry.path = target;
+        // A copy is named only when it is on disk.
+        if (local >= 0) { entry.pulled = true; entry.path = target; }
         if (entry.bytes <= 0 || local !== entry.bytes) entry.problem = `the copy is ${local < 0 ? 'missing' : `${local} bytes`}, the headset file is ${entry.bytes}`;
       }
     }

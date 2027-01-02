@@ -22,6 +22,10 @@ export class StandInCapture {
   /** A second capture's file appears beside the clip once recording starts. */
   startAddsFile = false;
   pullFails = false;
+  /** The pull exits 0 but leaves nothing on disk. */
+  pullWritesNothing = false;
+  /** The file stops growing while the recorder still reads 1, as if the recording were someone else's. */
+  frozen = false;
   /** The file keeps growing, so it never looks finished. */
   growing = false;
   clip: Buffer = dummyClip();
@@ -57,7 +61,8 @@ export class StandInCapture {
       const name = tail[0].replace(`${VIDEO_FOLDER}/`, ''), file = this.files.get(name);
       if (this.pullAdds) this.files.set(this.pullAdds, dummyClip());
       if (!file || this.pullFails) return fail('adb: error: failed to copy');
-      writeFileSync(tail[1], file); return ok('1 file pulled');
+      if (!this.pullWritesNothing) writeFileSync(tail[1], file);
+      return ok('1 file pulled');
     }
     if (verb !== 'shell') return fail('unexpected');
     const [program, ...flags] = tail;
@@ -69,7 +74,7 @@ export class StandInCapture {
     if (program === 'stat') {
       const name = flags.at(-1)!.replaceAll("'", '').replace(`${VIDEO_FOLDER}/`, ''), file = this.files.get(name);
       if (!file) return fail('stat: No such file');
-      if (this.growing) this.files.set(name, Buffer.concat([file, Buffer.alloc(16)]));
+      if (this.growing || this.recording && !this.frozen) this.files.set(name, Buffer.concat([file, Buffer.alloc(16)]));
       return ok(`${this.files.get(name)!.length}\r\n`);
     }
     if (program === 'dumpsys') return ok(`mCurrentFocus=Window{1a2b u0 ${this.focus}/com.example.Main}\r\n`);

@@ -5,6 +5,7 @@ import { execFileSync } from 'node:child_process';
 import fs from 'node:fs';
 import http from 'node:http';
 import net from 'node:net';
+import os from 'node:os';
 import path from 'node:path';
 import { test } from 'node:test';
 import { fileURLToPath } from 'node:url';
@@ -2331,10 +2332,14 @@ async function questPanel(t, { states, again = states, launch, check = 'inputs',
 }
 // What the stand-in panel answers to the Headset video probe: one clip with dummy media, decoded as far as the stand-in says; no real Quest was used.
 const VIDEO_CALLS = [];
+// The log names a copy only while it is on disk, so the stand-in's clip and frame are real files.
+const STAND_IN = fs.mkdtempSync(path.join(os.tmpdir(), 'hvideo-stand-in-'));
+fs.writeFileSync(path.join(STAND_IN, 'stand-in.mp4'), 'clip'); fs.writeFileSync(path.join(STAND_IN, 'stand-in.png'), 'frame');
+process.on('exit', () => fs.rmSync(STAND_IN, { recursive: true, force: true }));
 let videoFailsAt = 0;
 const VIDEO_PROBE = { attempts: [{ id: 'foreground-1080', source: 'stand-in source', answer: 'exit 0: Starting service', started: true }], untried: ['service-1080', 'service-default'], used: 'foreground-1080', startMs: 900, recordedMs: 8000,
   endedBy: 'stop', stopAnswer: 'exit 0: Stopping service', stopMs: 2000, focus: { before: 'com.oculus.vrshell', during: 'com.oculus.vrshell', after: 'com.oculus.vrshell' }, device: { model: 'Meta Quest 3', build: 'stand-in' }, recorder: '"0"', ambiguous: [],
-  files: [{ name: 'stand-in.mp4', bytes: 2097152, pulled: true, frame: 'stand-in.png', clip: { durationMs: 8000, width: 1920, height: 1080, frames: 240, fps: 30, tracks: ['video h264'], stereo: null, playback: 'decoded' } }] };
+  files: [{ name: 'stand-in.mp4', bytes: 2097152, pulled: true, path: path.join(STAND_IN, 'stand-in.mp4'), frame: path.join(STAND_IN, 'stand-in.png'), clip: { durationMs: 8000, width: 1920, height: 1080, frames: 240, fps: 30, tracks: ['video h264'], stereo: null, playback: 'decoded' } }] };
 const QUEST_OPENING = { phase: 'starting', headset: { stage: 'opening', pageLoaded: false, frameReady: false, automatic: true } };
 const QUEST_LOADED = { phase: 'running', headset: { stage: 'opening', pageLoaded: true, frameReady: false, automatic: true } };
 const QUEST_DRAWN = { phase: 'running', headset: { stage: 'immersive', pageLoaded: true, frameReady: true, automatic: true, frameDocument: 'document-1', inputs: { hands: 1, controllers: 0, tracked: 0 }, diagnostic: 'diagnostic:7:atxx:realistic:loaded:1:12' } };
