@@ -51,6 +51,8 @@ test('a video tile and viewer follow the prototype: no Stereo mark or eye choice
     await until(`!!document.querySelector('dialog.shot-viewer[open] video')`);
     assert.equal(await evaluate(`!!document.querySelector('dialog.shot-viewer .shot-eyes [role="tab"]')`), false, 'the clip has no Left, Right or Compare choice');
     await until(`document.querySelector('dialog.shot-viewer video').readyState >= 2`);
+    assert.deepEqual(await evaluate(`(() => { const h = document.querySelector('.shot-bar'); return [h.querySelector('.shot-platform.state.neutral')?.textContent,
+      !!h.querySelector('.ds-dialog-corner-actions .ds-icon-button[aria-haspopup="menu"]'), !!h.querySelector('.ds-dialog-corner-actions .ds-dialog-close')]; })()`), ['Station', true, true], 'the video uses the same badge and modal buttons as photos');
     // Repeat persists, so it is tried on a reopened viewer as well as the mounted one.
     const video = `document.querySelector('dialog.shot-viewer video')`, repeat = `document.querySelector('dialog.shot-viewer .shot-repeat')`;
     await until(`!${video}.paused && ${video}.currentTime > 0`);

@@ -19,6 +19,7 @@ export function useFloatingDialog({ scaleKey = null }: { scaleKey?: string | nul
   useEffect(() => {
     const d = dialog.current;
     if (!d) return;
+    const body = d.querySelector<HTMLElement>(':scope > .ds-dialog-frame') ?? d;
     d.classList.add('ds-dialog-floating');
     // show() would focus the first button, here the drag handle; a keyboard starts on the dialog itself instead.
     d.tabIndex = -1; d.autofocus = true;
@@ -94,7 +95,7 @@ export function useFloatingDialog({ scaleKey = null }: { scaleKey?: string | nul
     /** The window's whole size on screen at the smallest scale: its width, and its height if nothing scrolled. */
     const smallest = () => {
       const box = d.getBoundingClientRect();
-      return { width: box.width / scale, height: Math.max(1, Math.max(d.scrollHeight, d.clientHeight) * scale / scale) };
+      return { width: box.width / scale, height: Math.max(1, body.scrollHeight, body.clientHeight) };
     };
     const resizing = (event: PointerEvent) => {
       if (!grow || event.pointerId !== grow.id) return;

@@ -9,5 +9,5 @@
 @container (max-width: 560px) {
   .pointer-layout { --ds-grid-columns: 1; }
 }
-.runtime-output-group { display: grid; gap: 12px; align-content: start; min-width: 0; }
-.runtime-environment-status { min-height: 1.2em; color: var(--ds-color-text-muted, inherit); font-size: var(--ds-font-size-sm, 0.85em); }
+.runtime-output-group { align-content: start; min-width: 0; }
+.runtime-environment-status { color: var(--ds-color-text-muted, inherit); font-size: var(--ds-font-size-sm, 0.85em); }

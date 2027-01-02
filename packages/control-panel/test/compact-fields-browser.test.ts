@@ -99,5 +99,18 @@ test('switches and steppers share one column, two or three to it, on Debug, Rend
       cell.style.width = '';
       return result;
     })()`), [true, true, true, true, true], 'narrow FPS keeps Render and Tracking on one line and wraps Rate step under Render');
+
+    await navigate(`${server.url}gallery/fixtures/settings-card.html?state=switches`, `!!document.querySelector('[name="componentSettings.voice-assistant.feedback"]')`);
+    const aligned = (select: string, switches: string[]) => evaluate(`(() => {
+      const dropdown = document.querySelector(${JSON.stringify(select)}).closest('.dropdown').querySelector('.dropdown-btn');
+      const field = element => element.closest('.ds-field-label').getBoundingClientRect();
+      const centre = element => { const r = element.getBoundingClientRect(); return r.top + r.height / 2 - field(element).top; };
+      return ${JSON.stringify(switches)}.map(selector => {
+        const track = document.querySelector(selector);
+        return Math.abs(centre(track) - centre(dropdown)) < 1 && Math.abs(field(track).height - field(dropdown).height) < 1;
+      });
+    })()`);
+    assert.deepEqual(await aligned('[name="componentSettings.voice-assistant.unsure"]', ['[name="componentSettings.voice-assistant.feedback"]', '[name="componentSettings.voice-assistant.multi"]']), [true, true], 'Voice Assistant switches centre beside When unsure');
+    assert.deepEqual(await aligned('[name="display"]', ['#sample-fullscreen', '#sample-camera']), [true, true], 'Fullscreen and Camera keep the dropdown-height row under their labels');
   });
 });

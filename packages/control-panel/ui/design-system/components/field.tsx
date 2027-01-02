@@ -4,7 +4,8 @@ import { join } from './types.ts';
 
 /**
  * A labelled control. `as="div"` groups controls that each carry their own label, so hovering one never lights another,
- * and frames a `Switch`, which answers only on its track.
+ * and frames a `Switch`, which answers only on its track. Compact controls can sit in a standard-height row without
+ * making the whole row interactive.
  */
 export function Field({ label, hint, hintAsWritten, error, as: Tag = 'label', children, className, id, hidden }:
   { label: ReactNode; hint?: string; hintAsWritten?: boolean; error?: string | null; as?: 'label' | 'div'; children: ReactNode; className?: string; id?: string; hidden?: boolean }) {

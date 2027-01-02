@@ -468,16 +468,13 @@ test('the viewer header has the main header\'s height, its name the style, left 
       const overlay = v.querySelector('.shot-overlay').getBoundingClientRect(), parts = [...v.querySelectorAll('.shot-overlay-row > *')].map(p => p.getBoundingClientRect());
       const inside = r => r.left >= overlay.left && r.right <= overlay.right && r.top >= overlay.top && r.bottom <= overlay.bottom;
       const apart = parts.every((a, i) => parts.every((b, j) => i === j || a.right <= b.left || b.right <= a.left));
-      // Asked too: "make header style in preview same as normal so it consistent": the main header's background and no line
-      // of its own; the platform is the grey second word at the distance "Apps" keeps from "XR Build"; and the buttons draw
-      // their icons at the main header's icon size in its grey.
-      const barStyle = getComputedStyle(v.querySelector('.shot-bar')), platform = v.querySelector('.shot-platform'), menu = main.querySelector('.ds-product-menu');
-      const span = text => { const range = document.createRange(); range.setStart(text, 0); range.setEnd(text, text.textContent.trimEnd().length); return range.getBoundingClientRect(); };
-      const gap = (first, second) => Math.round((span(second).left - span(first).right) * 2) / 2, firstLine = span(platform.firstChild).top === span(name.firstChild).top;
-      const icon = getComputedStyle(main.querySelector('button.ds-run-button svg')).width, grey = getComputedStyle(main.querySelector('button.ds-run-pause')).color;
+      const barStyle = getComputedStyle(v.querySelector('.shot-bar')), platform = v.querySelector('.shot-platform');
+      const more = v.querySelector('[aria-label="More actions"]'), close = v.querySelector('[aria-label="Close"]');
+      const size = b => { const r = b.getBoundingClientRect(), icon = b.querySelector('svg').getBoundingClientRect(); return [r.width, r.height, icon.width, icon.height]; };
       const look = { background: barStyle.backgroundColor === getComputedStyle(main).backgroundColor, line: barStyle.borderBottomColor === 'rgba(0, 0, 0, 0)' && barStyle.backgroundClip === 'padding-box',
-        word: [style(platform), style(menu)], gap: firstLine ? [gap(name.firstChild, platform.firstChild), gap(brand.firstChild, menu.firstChild)] : null,
-        icons: [...v.querySelectorAll('.shot-actions button.ds-icon-button')].map(b => [getComputedStyle(b.querySelector('svg')).width === icon, getComputedStyle(b).color === grey]) };
+        badge: platform.matches('.state.neutral'), compact: parseFloat(getComputedStyle(platform).fontSize) < parseFloat(getComputedStyle(name).fontSize),
+        modal: more.matches('.ds-dialog-corner-actions .ds-icon-button') && close.matches('.ds-dialog-corner-actions .ds-dialog-close'), actions: [size(more), size(close)],
+        gap: close.getBoundingClientRect().left - more.getBoundingClientRect().right };
       return { label: v.getAttribute('aria-label'), words: v.querySelector('.shot-title').textContent, look,
         height: [bar.height, main.getBoundingClientRect().height], edge: [words(name), words(brand)], style: [style(name), style(brand)],
         right: [innerWidth - end, parseFloat(getComputedStyle(main).paddingRight)],
@@ -513,9 +510,8 @@ test('the viewer header has the main header\'s height, its name the style, left 
       assert.deepEqual(seen.map(s => [s.label, s.words]), [['Pinch Hands take', 'Pinch Desktop'], [`${LONG} photo`, `${LONG} Headset`], ['Sample photo', 'Sample Headset'], ['Sample photo', 'Sample Browser']]);
       for (const s of seen) {
         assert.ok(s.look.background && s.look.line, `the ${s.label} header has the main header's background and no line: ${JSON.stringify(s.look)}`);
-        assert.deepEqual(s.look.word[0], s.look.word[1], `the ${s.label} platform is set as "Apps" is: ${JSON.stringify(s.look)}`);
-        if (s.look.gap) assert.equal(s.look.gap[0], s.look.gap[1], `at ${width} px the ${s.label} platform follows the name as "Apps" follows "XR Build": ${JSON.stringify(s.look)}`);
-        assert.ok(s.look.icons.length >= 2 && s.look.icons.every(([size, ink]) => size && ink), `the ${s.label} header's icons have the main header's size and grey: ${JSON.stringify(s.look)}`);
+        assert.ok(s.look.badge && s.look.compact && s.look.modal, `the ${s.label} header uses a neutral badge and modal controls: ${JSON.stringify(s.look)}`);
+        assert.deepEqual([s.look.actions, s.look.gap], [[[28, 28, 16, 16], [28, 28, 16, 16]], 4]);
         assert.equal(s.height[0], s.height[1], `at ${width} px the ${s.label} header has the main header's height: ${JSON.stringify(s)}`);
         assert.deepEqual(s.edge[0], s.edge[1], `at ${width} px the ${s.label} name starts at the left edge and on the line of XR Build: ${JSON.stringify(s)}`);
         assert.deepEqual(s.style[0], s.style[1], `the ${s.label} name has the text style of XR Build: ${JSON.stringify(s)}`);

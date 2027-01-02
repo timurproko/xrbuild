@@ -25,8 +25,7 @@ export interface ChangeGroupView {
 // Each change is a Jobs row: its pull request number, then its name, in the title, and Details and how long ago it merged
 // share the second, the time at the right edge in the Jobs time style (an output list's `job-time`); a change without
 // Details keeps the time alone on that line. Details folds like a job's output, into the same inset block with its copy
-// button, scrolling inside its own height. It is the fixed-text block rather than the log one: a log follows new output
-// to its last line, and a description has to open at its first.
+// button, but as fixed text rather than a log that follows new output to its last line.
 export function UpdateChanges({ groups }: { groups: ChangeGroupView[] }) {
   return <>{groups.map(group => <ItemList output key={group.key} aria-label={`${group.label} changes`}>
     <h2 className="label">{group.label}{group.changes.length ? <>{' '}<Count>{group.changes.length}</Count>
@@ -36,7 +35,7 @@ export function UpdateChanges({ groups }: { groups: ChangeGroupView[] }) {
       const time = <span className="job-time">{change.pull ? change.ago : 'No pull request found'}</span>;
       return <Item key={change.sha} tone={change.pull ? 'info' : 'neutral'} title={change.pull ? `#${change.pull} ${change.name}` : change.name}
         body={change.body ? <Disclosure summary={<>Details{time}</>}>
-          <CodeBlock tabIndex={0} aria-label={`Details of ${change.name}`}
+          <CodeBlock aria-label={`Details of ${change.name}`}
             copy={{ label: 'Copy details', onClick: event => void copyWithStatus(event.currentTarget, () => change.body) }}>{change.body}</CodeBlock>
         </Disclosure> : time} />;
     })}

@@ -67,7 +67,7 @@ export function RunModal({ run, spec, pending, answer, clock = 0, result }: { ru
   // run control, so the title has the header's full width, and capture and Recordings work while the test runs.
   const dialog = useFloatingDialog({ scaleKey: 'panel.test-window-scale' });
   const choices = run.prompt?.choices ?? [], sole = choices.length === 1 && !run.prompt?.other;
-  return <dialog className="ds-dialog ds-dialog-small" closedby="none" aria-labelledby="test-run-title" onCancel={e=>e.preventDefault()} ref={dialog}>
+  return <dialog className="ds-dialog ds-dialog-small ds-dialog-resizable" closedby="none" aria-labelledby="test-run-title" onCancel={e=>e.preventDefault()} ref={dialog}>
     <div className="ds-dialog-frame"><DialogHeader close={null}>
       <DragHandle label="Move the test dialog; use arrow keys" />
       <Flex direction="column" align="stretch" gap={8}><h3 id="test-run-title"><span className="ds-help">{spec.title}</span><strong className="ds-dialog-title">{parts[Math.max(at,0)].name}</strong></h3>
@@ -87,5 +87,5 @@ export function RunModal({ run, spec, pending, answer, clock = 0, result }: { ru
       {run.prompt.other && <Button size="lg" aria-pressed={custom} disabled={pending} onClick={()=>setCustom(true)}>Other</Button>}</Flex>
       {custom && <form onSubmit={e=>{e.preventDefault();if(text.trim())answer(text.trim());}}><Flex gap={8}><Input size="lg" aria-label="What did you see?" placeholder="What did you see?" autoFocus value={text} maxLength={40} onChange={e=>setText(e.target.value)} /><Button size="lg" type="submit" disabled={pending || !text.trim()}>Save</Button></Flex></form>}</Stack>}
     </div>
-    <div className="ds-dialog-resize-rail"><button type="button" className="ds-icon-button ds-dialog-resize" data-no-tooltip aria-label="Resize the test window; drag, or use the arrow keys" /></div></dialog>;
+    <button type="button" className="ds-icon-button ds-corner-resize ds-dialog-resize" data-no-tooltip aria-label="Resize the test window; drag, or use the arrow keys" /></dialog>;
 }

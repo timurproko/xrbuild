@@ -69,6 +69,7 @@ const model = {
           ...(switches ? [{ id: 'voice-assistant', title: 'Voice Assistant', fields: [
             { kind: 'heading', label: 'Understanding', name: 'componentSettings.voice-assistant.understandingHeading' },
             { kind: 'select', select: { label: 'When unsure', ...select('componentSettings.voice-assistant.unsure', 'ask', ['ask', 'show', 'nothing'], { ask: 'Ask which one', show: 'Show what it would do', nothing: 'Do nothing' }) } },
+            { kind: 'boolean', label: 'Action feedback', name: 'componentSettings.voice-assistant.feedback', checked: true, error: null },
             { kind: 'boolean', label: 'Several actions', name: 'componentSettings.voice-assistant.multi', checked: true, error: null },
             { kind: 'heading', label: 'Diagnostics', name: 'componentSettings.voice-assistant.diagnosticsHeading' },
             { kind: 'boolean', label: 'Developer view', name: 'componentSettings.voice-assistant.developer', checked: false, error: null },
