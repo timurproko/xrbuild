@@ -279,8 +279,8 @@ const escape = text => text.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
 // bench:hands runs through cmd.exe and corepack, as on the PC with the cameras.
 const windowsOnly = { skip: process.platform !== 'win32' && 'bench:hands runs through cmd.exe' };
 
-// Turn wait is a test per engine, each under five minutes, replaying the kept Camera recording instead of recording its own.
-test('each Turn wait test replays the kept recording on its engine with bench:hands turn and writes the table, runs and verdict into one log', windowsOnly, async t => {
+// Each Turn wait side has its own budget and reuses the kept Camera recording.
+test('each Turn wait batch uses two independently bounded 60-second cases and saves the existing engine verdict', windowsOnly, async t => {
   const workspace = await standInWorkspace(t), recording = await keptRecording(t);
   const exe = path.join(workspace, 'host', 'app-host.exe');
   const port = await standInPanel(t, { workspace, host: { ...currentTracker, exe } });
@@ -295,11 +295,14 @@ test('each Turn wait test replays the kept recording on its engine with bench:ha
     assert.match(log, /The workspace's bench:hands has the turn, fresh, sweep commands\./);
     assert.match(log, new RegExp(escape(`Recording: ${recording}, from the newest Camera recording.`)));
     assert.doesNotMatch(log, /bench:hands record/);
-    assert.match(log, new RegExp(escape(`corepack pnpm bench:hands turn --recording "${recording}" --engines ${engine} --tag pc-check-${stamp} --app-dir "${app}" --host "${exe}"`)));
-    assert.match(log, new RegExp(`Run 1 of 2: ${name}, turn wait off\\.[\\s\\S]*Run 2 of 2: ${name}, turn wait on\\.`));
+    for (const [i, wait] of ['off', 'on'].entries()) {
+      assert.ok(log.includes(`corepack pnpm bench:hands turn --wait ${wait} --seconds 60 --inference ${engine} --recording "${recording}" --tag pc-check-${stamp}-${i + 1} --app-dir "${app}" --host "${exe}" --timeout-seconds 270`));
+    }
+    assert.ok(log.includes('corepack pnpm bench:hands turn-report '));
+    assert.ok(log.includes(`Case 2 of 2: ${name} · 60 s · Turn wait on`));
     const results = log.slice(log.indexOf('Step 6 of 6: results'));
     assert.match(results, new RegExp(escape(`Recording: ${recording} (2 files, 0.00 GB).`)));
-    assert.match(results, new RegExp(`bench:hands report of turn-${engine}-wait-on-pc-check-${stamp}:\\r?\\n# Hand-load benchmark: turn-${engine}-wait-on-pc-check-${stamp}`));
+    assert.match(results, new RegExp(`bench:hands report of turn-${engine}-wait-on-pc-check-${stamp}-2:\\r?\\n# Hand-load benchmark: turn-${engine}-wait-on-pc-check-${stamp}-2`));
     assert.match(results, /Finished\. Saved locally:/);
     if (engine === 'tensorrt') {
       assert.match(results, /\| tensorrt \| 41\.0 \| 47\.5 \| 45\.2 \| 45\.0 \| 2802 \(31\) \| 92% \| yes \|/);
@@ -307,6 +310,22 @@ test('each Turn wait test replays the kept recording on its engine with bench:ha
       assert.doesNotMatch(results, /CUDA, turn wait/);
     } else assert.match(results, /CUDA, turn wait on: tracking 38\.6 fps, page 44\.9 fps, Sync render on \| turn wait: 2290 passes waited, 64 timed out, mean 5\.8 ms \| host followed tracking in 88% of its pacing reports/);
   }
+});
+
+test('one measurement check saves both replay windows and the intentional timeout without exporting a recording', windowsOnly, async t => {
+  const workspace = await standInWorkspace(t), recording = await keptRecording(t);
+  const port = await standInPanel(t, { workspace, host: { ...currentTracker, exe: path.join(workspace, 'host', 'app-host.exe') } });
+  const { code, names, log, outcome } = await runUnattended(t, ['turn-compare', '--port', String(port)], { prepared: { recording } });
+  assert.equal(code, 0, log);
+  assert.equal(names.length, 1);
+  assert.match(log, /Timeout check: stopped with no verdict or saved case in .+ [(]30 s budget[)]/);
+  assert.equal(outcome.results.filter(line => line.includes('elapsed (270 s budget)')).length, 8);
+  for (const engine of ['TensorRT', 'CUDA']) for (const seconds of [40, 60]) {
+    assert.ok(outcome.results.some(line => line.startsWith(`${engine} · ${seconds} s: `)));
+  }
+  assert.match(log, /Shorter Turn wait window: comparable on both engines/);
+  assert.deepEqual(outcome.missing, []);
+  assert.ok(!log.includes(recording));
 });
 
 // A camera test asks before it closes the app XR Build runs at Play, which may hold unsaved work.
@@ -433,19 +452,25 @@ test('each Tracker tuning fresh frames test replays the kept recording on its en
   }
 });
 
-test('each Tracker tuning sweep test replays the kept recording once with the latency variants on its engine', windowsOnly, async t => {
+test('one Tracker tuning batch runs all 14 bounded cases at their individual rates and saves one verdict', windowsOnly, async t => {
   const workspace = await standInWorkspace(t), recording = await keptRecording(t);
   const exe = path.join(workspace, 'host', 'app-host.exe');
   const port = await standInPanel(t, { workspace, host: { ...currentTracker, exe } });
   const app = path.join(workspace, 'projects', 'apps', 'ascendis', 'dist');
-  for (const [check, engine, name] of [['tune-sweep-tensorrt', 'tensorrt', 'TensorRT'], ['tune-sweep-cuda', 'cuda', 'CUDA']]) {
+  for (const [check, engine] of [['tune-sweep-tensorrt', 'tensorrt'], ['tune-sweep-cuda', 'cuda']]) {
     const { code, names, log } = await runUnattended(t, [check, '--port', String(port)], { prepared: { recording } });
     assert.equal(code, 0, log);
     const stamp = new RegExp(`^pc-check-${check}-(\\d{4}-\\d{2}-\\d{2}-\\d{6})\\.txt$`).exec(names[0])[1];
-    assert.equal(log.split('corepack pnpm bench:hands sweep').length - 1, 1, 'one sweep');
-    assert.match(log, new RegExp(escape(`corepack pnpm bench:hands sweep --recording "${recording}" --inference ${engine} --latency-variants --tag pc-check-${stamp} --app-dir "${app}" --host "${exe}"`)));
-    assert.match(log, new RegExp(`Run 14 of 14: ${name}, 50fps-combined\\.`));
-    assert.match(log, /Leave this window open for about 36 minutes\./);
+    const runs = log.split(/\r?\n/).filter(line => line.startsWith('corepack pnpm bench:hands sweep --'));
+    assert.equal(runs.length, 14);
+    for (const rate of [28, 50]) {
+      const atRate = runs.filter(line => line.includes(`--tracking-fps-list ${rate} `));
+      assert.equal(atRate.length, 7);
+      assert.equal(new Set(atRate.map(line => line.split('--variants ')[1].split(' ')[0])).size, 7);
+    }
+    for (const [i, command] of runs.entries()) assert.ok(command.endsWith(`--inference ${engine} --recording "${recording}" --tag pc-check-${stamp}-${i + 1} --app-dir "${app}" --host "${exe}" --timeout-seconds 270`));
+    assert.ok(log.includes('Case 14 of 14: 50 fps · Combined settings'));
+    assert.equal(log.split('corepack pnpm bench:hands sweep-report ').length - 1, 1);
     const lines = log.trimEnd().split(/\r?\n/), final = lines.slice(lines.lastIndexOf('Verdicts, one per setting:'));
     if (engine === 'tensorrt') {
       assert.equal(final.length, 5, final.join('\n'));
@@ -469,7 +494,7 @@ test('a Tracker tuning test stops before it closes any app when its command is m
   const cases = [
     ['tune', { without: ['fresh'] }, { recording }, "Stopped: This workspace's bench:hands has no fresh command. Use Update in the panel menu, then run this again."],
     ['tune-sweep-cuda', { without: ['sweep'] }, { recording }, "Stopped: This workspace's bench:hands has no sweep command. Use Update in the panel menu, then run this again."],
-    ['tune-sweep-tensorrt', { without: ['latency'] }, { recording }, "Stopped: This workspace's bench:hands sweep has no --latency-variants option. Use Update in the panel menu, then run this again."],
+    ['tune-sweep-tensorrt', { without: ['latency'] }, { recording }, "Stopped: This workspace's bench:hands has no sweep --latency-variants option. Use Update in the panel menu, then run this again."],
     ['tune-fresh-cuda', {}, undefined, 'Stopped: No Camera recording is kept. Run Camera recording, then run this again.'],
   ];
   for (const [check, workspaceOptions, prepared, stopped] of cases) {
@@ -486,13 +511,17 @@ test('a Tracker tuning test whose replay stops or leaves no readable result name
   const recording = await keptRecording(t);
   const cases = [
     ['tune-fresh-cuda', ['--fail-fresh'], /Stopped: bench:hands fresh stopped with code 1: /],
-    ['tune-sweep-tensorrt', ['--unreadable-sweep'], /Stopped: bench:hands sweep finished without a readable result file \(.+sweep-.+\.json\)\./],
+    ['tune-sweep-tensorrt', ['--unreadable-sweep'], /The case manifest could not be read/],
   ];
   for (const [check, flags, stopped] of cases) {
     const workspace = await standInWorkspace(t, { flags });
     const port = await standInPanel(t, { workspace, host: { ...currentTracker, exe: path.join(workspace, 'host', 'app-host.exe') } });
-    const { code, log } = await runUnattended(t, [check, '--port', String(port)], { prepared: { recording } });
-    assert.equal(code, 1, log);
+    const { code, log, outcome } = await runUnattended(t, [check, '--port', String(port)], { prepared: { recording } });
+    if (check.includes('sweep')) {
+      assert.ok(outcome?.faults.length, log);
+      assert.match(log, /No sweep verdict/);
+      assert.doesNotMatch(log, /bench:hands sweep-report/);
+    } else assert.equal(code, 1, log);
     assert.match(log, stopped);
     assert.doesNotMatch(log, /Verdicts, one per setting/);
   }
