@@ -215,6 +215,7 @@ export class RunLaunch<Precheck = unknown> {
       const previewHands = new LiveHands(selection.handProfile!, selection.handRevision, session);
       previewHands.envelope.correction = selection.handPolicy === 'off' ? null : await h.correctionArtifacts.prepare(h.repo, h.workspace, selection.handCorrection, session, selection.handSource ? handProviderKey(selection.handSource) : 'webxr', new URL(h.panelUrl!).origin);
       launch.throwIfStopped();
+      if (attempt?.cancelled) throw new LaunchStopped('The launch was cancelled before it started.');
       h.runHandsDelivery.setLiveHands(previewHands, selection.handPostprocessing,
         { projectId: p.id, projectName: m.name, presetId: selection.handPresetId, presetName: selection.handPresetName }, selection.handCorrection);
       const open = async (address: string, started: (child: ChildProcess) => void, launchCurrent: () => boolean) => {
@@ -297,7 +298,9 @@ export class RunLaunch<Precheck = unknown> {
     } catch (e) {
       h.correctionArtifacts.retire(session);
       if (h.previewProjection?.token === token && h.previewProjection.session === session) h.endRun();
+      // A cancel that won before the runner was reserved outranks whatever the held preparation or read then returned.
       if (launch.stopped) throw new LaunchStopped();
+      if (attempt?.cancelled && !launch.startedRunner) throw new LaunchStopped('The launch was cancelled before it started.');
       throw e instanceof HttpError ? e : new HttpError(e instanceof HeadsetError ? 409 : 400, (e as Error).message);
     }
     return href;
@@ -381,10 +384,12 @@ export class RunLaunch<Precheck = unknown> {
     const nativeHands = new LiveHands(selection.handProfile!, selection.handRevision);
     try {
       nativeHands.envelope.correction = selection.handPolicy === 'off' ? null : await h.correctionArtifacts.prepare(h.repo, h.workspace, selection.handCorrection, nativeHands.envelope.runId, selection.handSource ? handProviderKey(selection.handSource) : 'native', new URL(h.panelUrl!).origin);
+      launch.throwIfStopped();
     } catch (error) {
       // Nothing is installed yet, so only the published run state and any staged artifact need retiring.
       h.correctionArtifacts.retire(nativeHands.envelope.runId);
       if (h.activeRun?.manifest === m) h.endRun();
+      if (launch.stopped) throw new LaunchStopped();
       throw error;
     }
     h.runHandsDelivery.setLiveHands(nativeHands, selection.handPostprocessing,

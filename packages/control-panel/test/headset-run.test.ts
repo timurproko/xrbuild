@@ -2221,6 +2221,36 @@ test('Jobs Cancel during hand-correction preparation that then rejects leaves no
   await again.catch(() => {});
 });
 
+for (const outcome of ['rejects', 'succeeds'] as const) {
+  test(`a named cancel during hand-correction preparation that then ${outcome} is answered as a cancelled launch, with no failure, no runner, and Play free`, { timeout: 30_000 }, async t => {
+    const f = await headsetFixture(t), { adb, panel } = f;
+    await withRuntime(f);
+    const artifacts = (panel as any).correctionArtifacts;
+    let reached!: () => void, release!: () => void, held = false;
+    const atPrepare = new Promise<void>(resolve => { reached = resolve; }), gate = new Promise<void>(resolve => { release = resolve; });
+    const prepare = artifacts.prepare.bind(artifacts);
+    artifacts.prepare = async (...args: unknown[]) => { if (!held) { held = true; reached(); await gate; if (outcome === 'rejects') throw new Error('correction preparation failed'); } return prepare(...args); };
+    const starting = launchWithAttempt(f, 'attempt-cancelled-in-preparation');
+    try {
+      await Promise.race([atPrepare, new Promise((_, no) => setTimeout(() => no(new Error('the launch never reached the correction preparation')), 15_000))]);
+      assert.deepEqual((await cancelAttempt(f, 'attempt-cancelled-in-preparation')).json, { cancelled: true, started: false, job: null });
+    } finally { release(); }
+    const refused = await starting;
+    assert.equal(refused.status, 409);
+    assert.match(JSON.stringify(refused.json), /cancelled before it started/);
+    assert.doesNotMatch(JSON.stringify(refused.json), /correction preparation failed/);
+    assert.equal(panel.runner.busy, false, 'nothing was reserved');
+    assert.equal(panel.previewProjection ?? null, null);
+    assert.equal(panel.activeRun ?? null, null);
+    assert.equal(launches(adb).length, 0, 'nothing was opened');
+    const opened = nextLaunch(adb), again = launchWithAttempt(f, 'attempt-after-cancelled-preparation');
+    await Promise.race([opened, again.then(result => { throw new Error(`a fresh Play answered ${result.status} without opening the test page`); })]);
+    await stop(f);
+    await until(async () => (await state(f)).phase === 'idle', 'Stop ends the fresh Run');
+    await again.catch(() => {});
+  });
+}
+
 test('a cancel that arrives after the runner is reserved is not a confirmed cancel, and Stop is what ends the Run', { timeout: 25_000 }, async t => {
   const f = await headsetFixture(t), { adb, panel } = f;
   await withRuntime(f);
