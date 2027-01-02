@@ -3,11 +3,11 @@
   "type": "input",
   "version": "0.1.0",
   "name": "Hands",
-  "description": "Hand provider, camera calibration and recording compatibility.",
+  "description": "Hand provider and recording compatibility.",
   "handProviders": [
     { "version": 1, "id": "hand-tracking", "transport": "native", "runtimeName": "hand-tracking", "purpose": "synthetic" }
   ],
-  "exports": { "hands-recordings": "./hands-tools.mjs", "camera-calibration": "./calibration-tools.mjs", "native-rebuild": "./native-rebuild.mjs" },
+  "exports": { "hands-recordings": "./hands-tools.mjs" },
   "debugTopics": [
     { "topic": "synthetic", "title": "Synthetic samples", "group": "Input", "kind": "metrics", "fields": [
       { "key": "sampleHz", "label": "Generated sample rate", "unit": "Hz" },

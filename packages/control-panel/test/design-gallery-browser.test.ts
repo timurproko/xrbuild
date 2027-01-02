@@ -164,7 +164,7 @@ test('registered tool navigation discovers the full Dev menu and retains links w
       window.__disposeTool=mountToolNavigation(button,menu,{origin:location.origin,tools:[],current:'projects'});
     })()`);
     await until(evaluate,`!!document.querySelector('#discovery-menu [data-navigation="design-system"]')`);
-    assert.equal(await evaluate(`document.querySelector('#discovery-menu [data-navigation="design-system"]').previousElementSibling.dataset.navigation`),'calibration');
+    assert.equal(await evaluate(`document.querySelector('#discovery-menu [data-navigation="design-system"]').previousElementSibling.dataset.navigation`),'settings');
     assert.equal(await evaluate(`document.querySelector('#discovery-menu').lastElementChild.dataset.navigation`),'design-system','Design ends the menu: Rebuild is in the status bar\'s More menu');
     assert.equal(await evaluate(`!!document.querySelector('#discovery-menu [role=separator],#discovery-menu [data-navigation="rebuild-all"]')`),false);
     assert.equal(await evaluate(`!!document.querySelector('#discovery-menu [data-navigation="restart"],#discovery-menu [data-navigation="rebuild"],#discovery-menu [data-navigation="update"]')`),false);
@@ -178,7 +178,7 @@ test('registered tool navigation discovers the full Dev menu and retains links w
       window.__disposeTool=mountToolNavigation(button,document.querySelector('#discovery-menu'),{origin:location.origin,tools:[],current:'projects'});
       window.fetch=original;
     })()`);
-    assert.deepEqual(await evaluate(`[...document.querySelectorAll('#discovery-menu [data-navigation]')].map(item=>item.dataset.navigation)`),['projects','hands','plugins','settings','calibration']);
+    assert.deepEqual(await evaluate(`[...document.querySelectorAll('#discovery-menu [data-navigation]')].map(item=>item.dataset.navigation)`),['projects','hands','plugins','settings']);
     assert.deepEqual(await evaluate(`[...document.querySelectorAll('.ds-status-bar [data-status-item]')].map(item=>item.dataset.statusItem)`),['update'],'the status bar survives failed discovery');
     await evaluate(`window.__disposeTool()`);
   });
@@ -630,7 +630,7 @@ test('Design offers the shell menu and status bar, keeps maintenance explicit an
   const expectedMenu=navigationItems(f.url,navigation.tools,'design-system').map(item=>item.label??'separator');
   await withBrowser(async({navigate,evaluate,send})=>{
     await navigate(f.url,`!!document.querySelector('#panel-menu [data-navigation="design-system"]')`);
-    assert.equal(await evaluate(`document.querySelector('#design-system-open').previousElementSibling.dataset.navigation`),'calibration');
+    assert.equal(await evaluate(`document.querySelector('#design-system-open').previousElementSibling.dataset.navigation`),'settings');
     assert.equal(await evaluate(`document.querySelector('#panel-menu').lastElementChild.id`),'design-system-open','the Dev entry ends the menu; Rebuild is in the status bar\'s More menu');
     await evaluate(`document.querySelector('#panel-menu-button').click();document.querySelector('#panel-menu [data-navigation="design-system"]').click()`);
     await until(evaluate,frameReady);
@@ -688,7 +688,7 @@ test('Design offers the shell menu and status bar, keeps maintenance explicit an
     assert.deepEqual(f.apiRequests.filter(request=>!SHELL_READS.includes(request)),[],'maintenance validation never reached the backend');
     await evaluate(`document.querySelector('#panel-menu-button').click();document.querySelector('#panel-home').click()`);
     await until(evaluate,`location.pathname==='/'&&!!document.querySelector('#design-system-open')`);
-    assert.equal(await evaluate(`document.querySelector('#design-system-open').previousElementSibling.dataset.navigation`),'calibration','Apps round-trip keeps the Dev entry directly after Cameras');
+    assert.equal(await evaluate(`document.querySelector('#design-system-open').previousElementSibling.dataset.navigation`),'settings','Apps round-trip keeps the Dev entry directly after Settings');
   });
   assert.equal(f.panel.panel.jobs.list().length,0);
   await assert.rejects(fs.stat(f.workspace),{code:'ENOENT'});

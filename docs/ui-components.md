@@ -63,7 +63,7 @@ Icon tabs use shared `ds-tab-icon`, `ds-tab-label`, `ds-tab-action` and `data-ic
 
 ## Delayed page loading
 
-`ui/features/shell/page-loading.js` shares Loading across Apps, Plugins, Settings, Hands, Debug, Cameras and Design. It is suppressed for loads below 400ms and stays until critical view initialization, document resources, non-lazy images and fonts settle. During pending loads the header shows only its title and page menu; status/maintenance labels, FPS, run controls and case pickers return after readiness. The menu stays usable; layout measurements are preserved while pending content is inert and hidden. Optional background status scans do not gate Apps. Overlapping view loads share one lifecycle and page exit cancels delayed feedback.
+`ui/features/shell/page-loading.js` shares Loading across Apps, Plugins, Settings, Hands, Debug and Design. It is suppressed for loads below 400ms and stays until critical view initialization, document resources, non-lazy images and fonts settle. During pending loads the header shows only its title and page menu; status/maintenance labels, FPS, run controls and case pickers return after readiness. The menu stays usable; layout measurements are preserved while pending content is inert and hidden. Optional background status scans do not gate Apps. Overlapping view loads share one lifecycle and page exit cancels delayed feedback.
 
 ## Controller map
 

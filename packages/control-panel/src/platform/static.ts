@@ -149,7 +149,9 @@ export function createStaticFiles(options: StaticFileOptions) {
     },
     /** The panel's own pages. A request that is not for one is left alone. */
     async servePage(method: string, url: URL, parts: string[], res: ServerResponse): Promise<boolean> {
-      const documents: Record<string, string> = { '/calibration/': 'pages/calibration.html', '/debug/': 'pages/debug.html', '/hands/': 'pages/hands.html' };
+      const documents: Record<string, string> = { '/debug/': 'pages/debug.html', '/hands/': 'pages/hands.html' };
+      // The Cameras section is removed; its old address opens Apps.
+      if (url.pathname === '/calibration/') { if (!['GET', 'HEAD'].includes(method)) throw refuseMethod(); res.writeHead(302, { location: '/', 'cache-control': 'no-store' }); res.end(); return true; }
       const document = documents[url.pathname];
       if (document) {
         if (!['GET', 'HEAD'].includes(method)) throw refuseMethod();

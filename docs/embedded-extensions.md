@@ -473,7 +473,7 @@ Raw source `clockMapping` is either null or the synchronized original-QPC-to-pan
 
 The core owns the `/debug/` page, its route, the menu entry and the reserved `/debug/` and `/charts/` prefixes. The
 selected enabled plugin that exports `debug-module` (the embedded Debug plugin) owns the card library, the board and
-the preset store. Unlike installed `camera-calibration` services, this self-contained component resolves directly
+the preset store. This self-contained component resolves directly
 from checked current owner sources: it must not need package installation or generated server modules. Source
 resolution retains declared aliases, enabled-owner selection and containment checks, but does not consult shared
 service receipts or fall back to stale installed output. Debug browser assets therefore need no rebuild; ordinary

@@ -43,10 +43,10 @@ test('approved panel route matcher captures nested rest paths after literals and
   const nested: Route = { method: 'GET', path: 'projects/:project/assets/:file*', feature: 'projects', discovery: 'wait', handle: () => assert.fail('matching must not invoke handlers') };
   assert.deepEqual(match([nested], 'GET', 'projects/sample/assets/icons/preview.svg')?.params, { project: 'sample', file: 'icons/preview.svg' });
   assert.equal(match([nested], 'GET', 'projects/sample/assets'), undefined);
-  const broad: Route = { method: 'GET', path: 'calibration/:path*', feature: 'calibration', discovery: 'independent', handle: () => assert.fail('matching must not invoke handlers') };
-  const tools: Route = { method: 'GET', path: 'calibration/tools/:path*', feature: 'calibration', discovery: 'independent', handle: () => assert.fail('matching must not invoke handlers') };
-  assert.equal(match([broad, tools], 'GET', 'calibration/tools/assets/tag36h11-0.svg')?.route, tools);
-  assert.equal(match([tools], 'GET', 'calibration/tools'), undefined);
+  const broad: Route = { method: 'GET', path: 'sample/:path*', feature: 'sample', discovery: 'independent', handle: () => assert.fail('matching must not invoke handlers') };
+  const tools: Route = { method: 'GET', path: 'sample/tools/:path*', feature: 'sample', discovery: 'independent', handle: () => assert.fail('matching must not invoke handlers') };
+  assert.equal(match([broad, tools], 'GET', 'sample/tools/assets/icon.svg')?.route, tools);
+  assert.equal(match([tools], 'GET', 'sample/tools'), undefined);
 });
 
 test('approved panel route matching gives literal segments precedence over parameters', () => {

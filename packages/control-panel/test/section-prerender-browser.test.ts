@@ -55,7 +55,7 @@ test('the menu loads the other sections out of sight; a hidden Hands page starts
   await withBrowser(async ({ navigate, evaluate }) => {
     await navigate(url, loaded);
     await evaluate(`document.querySelector('#panel-menu-button').click()`);
-    await until('the sections loaded out of sight', () => ['/hands/', '/calibration/', '/debug/'].every(page => hiddenDocuments(seen).includes(page)));
+    await until('the sections loaded out of sight', () => ['/hands/', '/debug/'].every(page => hiddenDocuments(seen).includes(page)));
     const rule = JSON.parse(await evaluate(`document.querySelector('script[data-section-prerender]').textContent`));
     const asked = rule.prerender[0].urls.map((href: string) => new URL(href).pathname);
     assert.ok(asked.length <= 4, 'within the limit');

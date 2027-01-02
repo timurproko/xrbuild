@@ -3,7 +3,7 @@ import { definePage } from '../library.ts';
 
 export default definePage({
   description: 'A boxed line that warns about or reports a problem.',
-  usedIn: 'Run warning, Calibration',
+  usedIn: 'Run warning',
   variants: [
     { label: 'Warning', node: <Alert>Warning message.</Alert> },
     { label: 'Error', node: <Alert tone="error">Error banner.</Alert> },

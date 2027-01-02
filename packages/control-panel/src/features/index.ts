@@ -2,7 +2,6 @@ import type { Route } from '../platform/routes.ts';
 import type { JobsRoutePort } from './jobs/contracts.ts';
 import { jobs } from './jobs/routes.ts';
 import { debug, type DebugRoutePorts } from './debug/routes.ts';
-import { calibration, type CalibrationRoutePorts } from './calibration/routes.ts';
 import { panelExtensions, type PanelExtensionRoutePorts } from './panel-extensions/routes.ts';
 import { browserPolicy, type BrowserPolicyRoutePorts } from './browser-policy/routes.ts';
 import { navigation, type NavigationRoutePorts } from './navigation/routes.ts';
@@ -30,7 +29,6 @@ import { platform, type PanelStatusPort } from './platform/routes.ts';
 export interface PanelFeaturePorts {
   platform: PanelStatusPort;
   debug: DebugRoutePorts;
-  calibration: CalibrationRoutePorts;
   panelExtensions: PanelExtensionRoutePorts;
   browserPolicy: BrowserPolicyRoutePorts;
   navigation: NavigationRoutePorts;
@@ -48,7 +46,7 @@ export interface PanelFeaturePorts {
   run: RunRoutePorts;
 }
 
-export const panelFeatures = { platform, debug, calibration, panelExtensions, browserPolicy, navigation, tools, workspace,
+export const panelFeatures = { platform, debug, panelExtensions, browserPolicy, navigation, tools, workspace,
   screenshots: { id: 'screenshots', routes: screenshotRoutes }, jobs,
   hands: { id: 'hands', routes: handsApiRoutes }, projects, settings, update, packaging, rebuild, plugins, run };
 
@@ -56,7 +54,6 @@ export function createPanelRoutes(ports: PanelFeaturePorts): Route[] {
   return [
     ...panelFeatures.platform.routes(ports.platform),
     ...panelFeatures.debug.routes(ports.debug),
-    ...panelFeatures.calibration.routes(ports.calibration),
     ...panelFeatures.panelExtensions.routes(ports.panelExtensions),
     ...panelFeatures.browserPolicy.routes(ports.browserPolicy),
     ...panelFeatures.navigation.routes(ports.navigation),

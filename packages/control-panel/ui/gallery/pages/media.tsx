@@ -5,7 +5,7 @@ const frame = { width: '100%', maxWidth: 400 };
 
 export default definePage({
   description: 'The stage a live camera feed or image is drawn on.',
-  usedIn: 'Hand-tracking sample (calibration)',
+  usedIn: 'Hand-tracking sample',
   variants: [
     { label: 'Feed', node: <Media style={frame}><div style={{ height: '100%', minHeight: 160, background: 'linear-gradient(135deg, var(--ds-interactive-subtle), var(--ds-surface-subtle))' }} role="img" aria-label="Sample feed" /></Media> },
     { label: 'No feed', node: <Media style={frame} empty="No media connected." /> },

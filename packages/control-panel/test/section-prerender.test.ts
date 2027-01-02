@@ -10,25 +10,25 @@ const origin = 'http://127.0.0.1:5181';
 const item = (id: string, href: string, current = false) => ({ dataset: { navigation: id }, href, getAttribute: (name: string) => name === 'aria-current' && current ? 'page' : null });
 const menu = (...items: ReturnType<typeof item>[]) => ({ querySelectorAll: () => items }) as unknown as ParentNode;
 
-test('a menu on Apps asks for Hands, Cameras and Debug, never the page in view, a tool of another origin or a page with a query', () => {
+test('a menu on Apps asks for Hands and Debug, never the page in view, a tool of another origin or a page with a query', () => {
   const targets = sectionTargets(menu(
     item('projects', `${origin}/`, true), item('hands', `${origin}/hands/`), item('debug', `${origin}/debug/`),
-    item('plugins', `${origin}/plugins/`), item('settings', `${origin}/settings/`), item('calibration', `${origin}/calibration/`),
+    item('plugins', `${origin}/plugins/`), item('settings', `${origin}/settings/`),
     item('charts', `${origin}/charts/`), item('elsewhere', 'http://127.0.0.1:9999/hands/'),
   ) as never, origin);
-  assert.deepEqual(targets.map(target => target.href), [`${origin}/hands/`, `${origin}/debug/`, `${origin}/calibration/`]);
-  assert.deepEqual(sectionTargets(menu(item('hands', `${origin}/hands/?preset=x`), item('calibration', 'http://127.0.0.1:9999/calibration/')) as never, origin), []);
+  assert.deepEqual(targets.map(target => target.href), [`${origin}/hands/`, `${origin}/debug/`]);
+  assert.deepEqual(sectionTargets(menu(item('hands', `${origin}/hands/?preset=x`), item('hands', 'http://127.0.0.1:9999/hands/')) as never, origin), []);
 });
 
 test('a menu on the Apps document showing Plugins never asks for Apps, which that document switches to in place', () => {
-  const items = [item('projects', `${origin}/`), item('plugins', `${origin}/plugins/`, true), item('hands', `${origin}/hands/`), item('calibration', `${origin}/calibration/`)];
-  assert.deepEqual(sectionTargets(menu(...items) as never, origin, ['projects']).map(target => target.id), ['hands', 'calibration']);
+  const items = [item('projects', `${origin}/`), item('plugins', `${origin}/plugins/`, true), item('hands', `${origin}/hands/`)];
+  assert.deepEqual(sectionTargets(menu(...items) as never, origin, ['projects']).map(target => target.id), ['hands']);
 });
 
-test('from Hands the menu asks for Apps, Debug and Cameras, and never for more than the limit', () => {
-  const all = [item('projects', `${origin}/`), item('hands', `${origin}/hands/`), item('debug', `${origin}/debug/`), item('calibration', `${origin}/calibration/`)];
+test('from Hands the menu asks for Apps and Debug, and never for more than the limit', () => {
+  const all = [item('projects', `${origin}/`), item('hands', `${origin}/hands/`), item('debug', `${origin}/debug/`)];
   const without = (id: string) => all.map(entry => entry.dataset.navigation === id ? { ...entry, getAttribute: () => 'page' } : entry);
-  assert.deepEqual(sectionTargets(menu(...without('hands')) as never, origin).map(target => target.id), ['projects', 'debug', 'calibration']);
+  assert.deepEqual(sectionTargets(menu(...without('hands')) as never, origin).map(target => target.id), ['projects', 'debug']);
   assert.equal(SECTION_PRERENDER_LIMIT, 4);
   assert.ok(sectionTargets(menu(...all, ...all, ...all) as never, origin).length <= SECTION_PRERENDER_LIMIT);
 });
@@ -40,7 +40,6 @@ test('only a write that can change what a section shows loads the sections again
   // The Hands page posts its session status every second and a log line now and then: neither changes a section.
   assert.equal(changesSections({ method: 'POST', url: '/api/hands/session/status' }, origin), false);
   assert.equal(changesSections({ method: 'POST', url: '/api/activity' }, origin), false);
-  assert.equal(changesSections({ method: 'POST', url: '/api/calibration/capture' }, origin), false);
   assert.equal(changesSections({ method: 'POST', url: 'http://127.0.0.1:9999/api/run/pause' }, origin), false);
 });
 

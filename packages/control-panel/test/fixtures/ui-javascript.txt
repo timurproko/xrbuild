@@ -127,7 +127,6 @@ gallery/fixtures/prerequisite-setup-fixture.js
 gallery/fixtures/prerequisite-setup.js
 gallery/fixtures/preview-help.js
 pages/app.js
-pages/calibration.js
 pages/debug.js
 pages/fullscreen-preview.js
 pages/preview-hold.js

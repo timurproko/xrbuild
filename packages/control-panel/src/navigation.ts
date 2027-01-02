@@ -8,7 +8,7 @@ const ID = /^[a-z][a-z0-9-]{0,47}$/;
 const MANAGED_ROUTE = /^\/(?:[a-z][a-z0-9-]*\/)+$/;
 const ENDPOINT = /^\/{1}__[a-z][a-z0-9-]*(?:\/[a-z0-9-]+)*\/?$/;
 const MODULE = /^(?:[a-zA-Z0-9._-]+(?:\/[a-zA-Z0-9._-]+)*\.mjs|#[a-z][a-z0-9-]{0,47})$/;
-const RESERVED_IDS = new Set(['projects', 'plugins', 'settings', 'rebuild', 'restart', 'update', 'design-system', 'hands', 'calibration', 'debug']);
+const RESERVED_IDS = new Set(['projects', 'plugins', 'settings', 'rebuild', 'restart', 'update', 'design-system', 'hands', 'debug']);
 const RESERVED_PATHS = ['/calibration/', '/debug/', '/charts/', '/hands/', '/hand-tracking/', '/api/', '/plugins/', '/settings/', '/preview/', '/vendor/', '/sdk/', '/design-system/', '/design/'];
 
 interface ToolBase { id: string; label: string }

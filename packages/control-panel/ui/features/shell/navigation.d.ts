@@ -5,7 +5,7 @@ export type ToolLink=ExternalToolLink|ManagedToolLink;
 export const MAINTENANCE_ACTIONS:readonly Readonly<{id:'restart'|'rebuild'|'update';label:string}>[];
 export interface NavigationItem {id?:string;label?:string;href?:string;separator?:boolean;current:boolean}
 export function panelOrigin(value:unknown):string|null;
-export function panelDestination(origin:string,page:'projects'|'plugins'|'settings'|'hands'|'calibration'|'debug'|'design-system'|'rebuild'|'restart'|'update'):string;
+export function panelDestination(origin:string,page:'projects'|'plugins'|'settings'|'hands'|'debug'|'design-system'|'rebuild'|'restart'|'update'):string;
 export function toolDestination(url:string,origin:string,passPanelOrigin?:boolean):string;
 export function managedToolDestination(route:string,origin:string):string;
 export function isRestartingResponse(error:unknown):boolean;
