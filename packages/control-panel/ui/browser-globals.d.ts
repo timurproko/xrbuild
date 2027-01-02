@@ -5,7 +5,11 @@ interface Window {
 
 interface Document {
   prerendering?: boolean;
-  xrbConsole?: unknown;
+  xrbConsole?: {
+    configure(options: { sourcePreset?: string[] }): void;
+    useEvents(events: EventSource): void;
+    jobs?: Map<number, import('./shared/models/plugin-rebuild.ts').RebuildJob>;
+  };
   xrbHandsSwitching?: boolean;
   xrbPanelRestarting?: boolean;
   xrbStopPanelEvents?: () => void;
