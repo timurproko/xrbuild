@@ -9,6 +9,8 @@ const errorCopy: [RegExp, TestProblem][] = [
   [/browser.*(?:did not draw|view was not confirmed)|(?:did not draw|view was not confirmed).*browser/i, { what: 'The browser view was not confirmed', fix: 'Check the app in the browser window.' }],
   [/did not draw|first (?:immersive )?frame|view was not confirmed/i, { what: 'The app did not draw on the headset', fix: 'Put on the headset to wake it, then try again.' }],
   [/started after Stop/i, { what: 'The app started after Stop', fix: 'Stop should end the launch. See the log for the order of events.' }],
+  [/eye identity failed \(right eye\)/i, { what: 'The clip shows the right eye', fix: 'See the log for the recorded eye check.' }],
+  [/^Video\b/i, { what: 'The video check failed', fix: 'See the log for the failed check.' }],
   [/workspace app|could not find the app/i, { what: 'No app is chosen', fix: 'Choose an app.' }],
   [/hand tracking did not start|no hand|hand tracking/i, { what: 'No hand tracking yet', fix: 'Hold one hand in front of the cameras. If it stays this way, see the log.' }],
 ];
@@ -22,7 +24,9 @@ const cueCopy: [RegExp, Words][] = [
   [/checking the embedded server after (\d+) minutes/i, m => `Leave the headset off for ${m[1]} minutes`],
   [/holding (VR|MR) for (\d+) s/i, m => `Holding ${m[1].toUpperCase()} for ${m[2]} s`],
   [/moving the app to monitor (\d+) of (\d+)/i, m => `Moving the app to monitor ${m[1]} of ${m[2]}`],
-  [/^Open app on /i, 'Opening the app'],
+  [/^Open app(?: on |$)/i, 'Opening the app'],
+  [/^Display: (2D|3D)$/i, m => `Display: ${m[1].toUpperCase()}`],
+  [/^Video (H264|HEVC|AV1) (2D|3D)$/i, m => `Checking ${m[1].toUpperCase()} video in ${m[2].toUpperCase()}`],
   [/^Relaunch app on /i, 'Closing and reopening the app'],
   [/^Stop while the app is launching on /i, 'Pressing Stop while the app launches'],
   [/^A second press while the app is launching on /i, 'Pressing Play twice while the app launches'],
@@ -102,6 +106,11 @@ const cueCopy: [RegExp, Words][] = [
   [/copying UI Kit|copying the selected app|preparing an owned launch/i, 'Preparing the app'],
   [/reopening the embedded app/i, 'Reopening without Wi-Fi'],
   [/^results\.?$/i, 'Saving the result'],
+  [/the time limit left readings incomplete/i, 'Time limit reached'],
+  [/^cleanup could not be confirmed/i, 'Cleanup not confirmed'],
+  [/eye identity not proven/i, 'Recorded eye not verified'],
+  [/photo readback missing/i, 'Photo readback missing'],
+  [/^Video\b/i, 'Some video readings are missing'],
   [/^required observations are missing/i, 'Some observations are missing'],
 ];
 
