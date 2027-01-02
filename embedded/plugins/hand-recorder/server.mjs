@@ -5,7 +5,7 @@ import path from 'node:path';
 import { randomUUID } from 'node:crypto';
 import { LibraryError, handsPlace } from './library.mjs';
 import { RecordingLibraries } from './library-set.mjs';
-import { clipLimit } from './format.mjs';
+import { clipLimit, UUID } from './format.mjs';
 import { INPUT_LIMITS } from './input-format.mjs';
 import { RecordingPlayback } from './playback.mjs';
 import { createRecorderCapture } from './recorder-capture.mjs';
@@ -218,8 +218,9 @@ export async function createPanelExtension(context) {
     const root = library.current.root;
     for (const item of await fs.readdir(root, { withFileTypes: true }).catch(() => [])) {
       const id = item.isDirectory() && /^\.partial-(.+)$/.exec(item.name)?.[1];
-      const { raw, meta } = id ? library.current.paths(id) : {};
-      if (id && capture.activeId !== id && !await fs.lstat(raw).catch(() => null) && !await fs.lstat(meta).catch(() => null)) { await removeVerifiedJournal(root, id, { raw, meta }).catch(() => {}); }
+      if (!id || !UUID.test(id) || capture.activeId === id) continue;
+      const { raw, meta } = library.current.paths(id);
+      if (!await fs.lstat(raw).catch(() => null) && !await fs.lstat(meta).catch(() => null)) { await removeVerifiedJournal(root, id, { raw, meta }).catch(() => {}); }
     }
   })();
   async function still(id) {

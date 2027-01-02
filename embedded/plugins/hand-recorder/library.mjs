@@ -10,6 +10,16 @@ export const TAKE_EXTENSION = '.xrtake', TAKE_FORMAT = 'xrtake', LIBRARY_LOCK = 
 export class LibraryError extends Error { constructor(message, status = 400) { super(message); this.status = status; } }
 const missing = e => { if (e.code === 'ENOENT') return null; throw e; };
 const revision = bytes => createHash('sha256').update(bytes).digest('hex');
+const DELETING = '.deleting-', BIG = { bigint: true };
+const at = file => fs.lstat(file, BIG).catch(missing);
+const sameFile = (a, b) => a && b && a.dev === b.dev && a.ino === b.ino;
+const deleteConflict = () => new LibraryError('Interrupted Delete has conflicting files; they are left for investigation', 409);
+export function deleteStages(id, names) {
+  return names.filter(name => ['.json', TAKE_EXTENSION, '.meta.json'].some(ext => {
+    const prefix = id + ext + DELETING;
+    return name.startsWith(prefix) && UUID.test(name.slice(prefix.length));
+  }));
+}
 async function directory(file, create = false) {
   const absolute = path.resolve(file), parts = absolute.slice(path.parse(absolute).root.length).split(path.sep);
   let current = path.parse(absolute).root;
@@ -77,10 +87,10 @@ export class RecordingLibrary {
     return { ...value, revision: state.revision };
   }
   async list() {
-    // Atomic publish/replace/delete can invalidate a passive snapshot between readdir/stat/open.
-    // Retry the whole snapshot, never skip validation or accept a still-linked/invalid file.
+    // Retry a changing snapshot first; an interrupted Delete can leave one entry missing indefinitely.
+    // Never accept a still-linked or invalid file.
     for (let attempt = 0; ; attempt++) {
-      try { return await this.inventory(); }
+      try { return await this.inventory(attempt === 2); }
       catch (error) {
         const changing = error.code === 'ENOENT' || error instanceof LibraryError && ['Recording metadata changed; retry', 'Recording file is linked, invalid or too large'].includes(error.message);
         if (!changing || attempt === 2) throw error;
@@ -88,31 +98,33 @@ export class RecordingLibrary {
       }
     }
   }
-  async inventory() {
+  async inventory(skipMissing = false) {
     if (!await this.ensure()) return [];
     const result = [], iterator = await fs.opendir(this.root);
-    let count = 0;
+    let count = 0, sidecars = 0;
     for await (const item of iterator) {
       if (++count > 4000) throw new LibraryError('Recording inventory exceeds its bound; review storage', 413);
       if (!item.name.endsWith('.meta.json')) continue;
       const id = item.name.slice(0, -10);
       if (!UUID.test(id)) continue;
-      if (result.length >= 1000) throw new LibraryError('Recording library exceeds 1000 items', 413);
+      if (++sidecars > 1000) throw new LibraryError('Recording library exceeds 1000 items', 413);
       // An older take saved without createdUtc is listed with fileUtc, when its file was last written, so it can still be
       // dated. Only the list adds it: an edit writes entry() back, and must not store a time that was never recorded.
-      const value = await this.entry(id);
-      result.push(value.createdUtc ? value : { ...value, fileUtc: (await fs.lstat(this.rawFile(value))).mtime.toISOString() });
+      try {
+        const value = await this.entry(id);
+        result.push(value.createdUtc ? value : { ...value, fileUtc: (await fs.lstat(this.rawFile(value))).mtime.toISOString() });
+      } catch (error) { if (!skipMissing || error.code !== 'ENOENT') throw error; }
     }
     return result.sort((a, b) => String(b.createdUtc ?? '').localeCompare(String(a.createdUtc ?? '')) || a.id.localeCompare(b.id));
   }
   /** `id` is the take the work is on. The lock names it and this process, so explicit recovery of that take can release a lock whose holder ended inside the work. */
-  async locked(work, create = false, id = null) {
+  async locked(work, create = false, id = null, deleteToken = null) {
     if (id !== null) this.paths(id);
     if (!await this.ensure(create)) throw new LibraryError('Recording no longer exists', 404);
     const file = path.join(this.root, LIBRARY_LOCK);
     const handle = await fs.open(file, 'wx').catch(e => { if (e.code === 'EEXIST') throw new LibraryError('Recording library is busy; retry', 409); throw e; });
     try {
-      await handle.writeFile(JSON.stringify({ version: 1, id, owner: { pid: process.pid, startedAt: new Date(performance.timeOrigin).toISOString(), host: os.hostname() } }));
+      await handle.writeFile(JSON.stringify({ version: 1, id, owner: { pid: process.pid, startedAt: new Date(performance.timeOrigin).toISOString(), host: os.hostname() }, ...(deleteToken ? { deleteToken } : {}) }));
       return await work();
     } finally { await handle.close(); await fs.unlink(file); }
   }
@@ -139,6 +151,7 @@ export class RecordingLibrary {
   }
   async edit(action, input) {
     if (!input || typeof input !== 'object' || Array.isArray(input)) throw new LibraryError('Recording operation requires an ID and revision');
+    const deleteToken = action === 'delete' ? randomUUID() : null;
     return this.locked(async () => {
       if (this.active() === input.id) throw new LibraryError('Finish this recording operation before changing the file', 409);
       const current = await this.entry(input.id);
@@ -150,7 +163,7 @@ export class RecordingLibrary {
         value.name = input.name.trim();
       } else if (action === 'range') { value.in = input.in; value.out = input.out; checked(value, value.id); }
       else if (action === 'delete') {
-        const suffix = `.deleting-${randomUUID()}`, raw = files.raw + suffix, meta = files.meta + suffix;
+        const suffix = DELETING + deleteToken, raw = files.raw + suffix, meta = files.meta + suffix;
         // The saved still and a journal that is provably redundant go with the take. They go first, so a failure leaves the
         // take whole to retry, and the still's publication takes this same lock, so none can appear after. A journal that is
         // live, under recovery, recovered or unverified is left as it is: it may be the only evidence of a take.
@@ -164,6 +177,48 @@ export class RecordingLibrary {
       } else throw new LibraryError('Unknown recording operation');
       await this.writeMeta(value.id, value, true);
       return this.entry(value.id);
-    }, false, input.id);
+    }, false, input.id, deleteToken);
+  }
+  /** Only called under the named, ended holder's lock. The metadata rename is the Delete commit. */
+  async reconcileDelete(id, names, token, checkLock) {
+    if (token !== undefined && (typeof token !== 'string' || !UUID.test(token))) throw deleteConflict();
+    const stages = deleteStages(id, names), tokens = new Set(stages.map(name => name.slice(-36)));
+    if (tokens.size > 1 || (token !== undefined && tokens.size && !tokens.has(token))) throw deleteConflict();
+    const canonical = this.paths(id), visible = await at(canonical.meta);
+    if (!stages.length) {
+      if (token === undefined) return null;
+      if (visible) return this.entry(id);
+      if (await at(canonical.json) || await at(canonical.take)) throw deleteConflict();
+      return { id, deleted: true };
+    }
+    const suffix = DELETING + [...tokens][0], stagedMeta = canonical.meta + suffix;
+    const finishing = stages.includes(path.basename(stagedMeta)), meta = finishing ? stagedMeta : canonical.meta;
+    if (finishing ? visible : !visible) throw deleteConflict();
+    const boundMeta = await at(meta), { value } = await metadata(meta);
+    checked(value, id);
+    const { raw } = this.paths(id, value.format), staged = raw + suffix;
+    if (stages.some(name => name !== path.basename(staged) && name !== path.basename(stagedMeta))) throw deleteConflict();
+    const stagedRaw = await at(staged), liveRaw = await at(raw);
+    if ((!finishing && !stagedRaw) || (liveRaw && (finishing || !sameFile(stagedRaw, liveRaw) || stagedRaw.nlink !== 2n))) throw deleteConflict();
+    if (stagedRaw && !liveRaw) {
+      const { openRecording } = await import('./input-reader.mjs'), reader = await openRecording(staged);
+      try { if (reader.header.id !== id || (value.sha256 && reader.hash !== value.sha256)) throw deleteConflict(); }
+      finally { await reader.close(); }
+    }
+    await checkLock();
+    const metaNow = await at(meta);
+    if (!sameFile(boundMeta, metaNow) || metaNow.ctimeNs !== boundMeta.ctimeNs || (finishing && await at(canonical.meta))) throw deleteConflict();
+    if (stagedRaw) {
+      const now = await at(staged);
+      if (!sameFile(stagedRaw, now) || now.ctimeNs !== stagedRaw.ctimeNs) throw deleteConflict();
+      // Linking does not overwrite a file that arrived at the original name. If recovery ended after linking,
+      // the two names must still be the two links to that exact inode.
+      if (!finishing && !liveRaw) await fs.link(staged, raw);
+      else if ((liveRaw && !sameFile(liveRaw, await at(raw))) || (finishing && await at(raw))) throw deleteConflict();
+      await fs.unlink(staged);
+    }
+    if (!finishing) return this.entry(id);
+    await fs.unlink(stagedMeta);
+    return { id, deleted: true };
   }
 }

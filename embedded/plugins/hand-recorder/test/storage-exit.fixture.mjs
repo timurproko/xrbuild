@@ -1,0 +1,28 @@
+import fs from 'node:fs/promises';
+import path from 'node:path';
+import { RecordingLibrary, handsPlace } from '../library.mjs';
+import { recoverCapture } from '../capture-recovery.mjs';
+import { removeVerifiedJournal } from '../take-still.mjs';
+
+// The parent supplies a disposable home and waits for this child to exit without running any finally blocks.
+const [home, phase, id] = process.argv.slice(2);
+const library = new RecordingLibrary(phase === 'delete-committed' ? handsPlace(home) : home);
+const { raw, meta } = library.paths(id), dir = path.join(library.root, `.partial-${id}`), rename = fs.rename;
+fs.rename = async (from, to) => {
+  const result = await rename(from, to);
+  if ((phase === 'delete-between' && from === raw) || (phase === 'delete-committed' && from === meta) ||
+      (phase === 'recover-journal' && to === path.join(dir, 'manifest.json'))) process.exit(0);
+  return result;
+};
+if (phase === 'delete-between') {
+  // Use the pre-transaction-note lock format to exercise a Delete already interrupted before upgrade.
+  const locked = library.locked.bind(library);
+  library.locked = (work, create, take) => locked(work, create, take);
+}
+if (phase.startsWith('delete-')) await library.edit('delete', await library.entry(id));
+if (phase === 'recover-journal') await recoverCapture(home, id);
+if (phase === 'clean-journal') {
+  fs.rename = async (from, to) => { if (from === dir) process.exit(0); return rename(from, to); };
+  await removeVerifiedJournal(library.root, id, { raw });
+}
+throw new Error(`Storage exit point was not reached: ${phase}`);

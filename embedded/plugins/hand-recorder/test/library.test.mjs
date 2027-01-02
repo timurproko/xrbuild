@@ -6,7 +6,9 @@ import { createRequire } from 'node:module';
 import { pathToFileURL } from 'node:url';
 import { randomUUID } from 'node:crypto';
 import { setImmediate } from 'node:timers/promises';
-import { RecordingLibrary } from '../library.mjs';
+import { RecordingLibrary, handsPlace, LIBRARY_LOCK } from '../library.mjs';
+import { main as recover } from '../recover.mjs';
+import { exitStorage } from './storage-fixtures.mjs';
 import { clipLimit, validFrame, validateRecording, rawJSON } from '../format.mjs';
 if (!process.env.XRB_PLUGIN_API) throw new Error('Tests require XRB_PLUGIN_API');
 const { temporaryDirectory } = await import(pathToFileURL(createRequire(process.env.XRB_PLUGIN_API).resolve('@xr-build/plugin-api/testing-temp')).href);
@@ -152,6 +154,36 @@ test('inventory restarts after deletion between directory enumeration and entry 
   library.entry = async id => { if (first) { first = false; await fs.unlink(files.meta); } return read(id); };
   assert.deepEqual(await library.list(), []);
   assert.deepEqual(await fs.readFile(files.raw), raw, 'passive retry never deletes/promotes an orphan raw file');
+});
+
+test('a process exit at either Delete rename does not hide other takes and explicit recovery reconciles only the named take', async t => {
+  for (const phase of ['delete-between', 'delete-committed']) {
+    const { home, library: flat } = await fixture(t);
+    const library = phase === 'delete-between' ? flat : new RecordingLibrary(handsPlace(home));
+    const item = await seed(library), other = await seed(library), { raw, meta } = library.paths(item.id);
+    const bytes = await fs.readFile(raw), lock = path.join(library.root, LIBRARY_LOCK);
+    const args = id => ['--home', home, '--id', id];
+    await exitStorage(home, phase, item.id);
+    const pending = await fs.readdir(library.root);
+    assert.deepEqual((await library.list()).map(entry => entry.id), [other.id]);
+    assert.deepEqual(await fs.readdir(library.root), pending, 'inventory is read-only');
+    await assert.rejects(recover(args(other.id)), /recover that recording/);
+    if (phase === 'delete-between') {
+      await fs.copyFile(library.paths(other.id).raw, raw);
+      await assert.rejects(recover(args(item.id)), /conflicting files/);
+      assert.deepEqual(await fs.readFile(raw), await fs.readFile(library.paths(other.id).raw));
+      await fs.access(meta); await fs.access(lock); await fs.unlink(raw);
+      assert.equal((await recover(args(item.id))).id, item.id);
+      assert.deepEqual(await fs.readFile(raw), bytes);
+      assert.equal((await library.entry(item.id)).revision, item.revision);
+    } else {
+      assert.deepEqual(await recover(args(item.id)), { id: item.id, deleted: true });
+      assert.deepEqual((await library.list()).map(entry => entry.id), [other.id]);
+    }
+    await assert.rejects(fs.access(lock), { code: 'ENOENT' });
+    assert.ok(!(await fs.readdir(library.root)).some(name => name.includes('.deleting-')));
+    assert.equal((await library.edit('rename', { ...other, name: 'Still editable' })).name, 'Still editable');
+  }
 });
 
 test('raw format preserves readable native evidence and rejects settings authority or malformed data', () => {
