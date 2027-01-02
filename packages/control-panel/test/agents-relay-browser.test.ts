@@ -224,11 +224,13 @@ async function redrawDuringPolicyWrite(browser: Parameters<Parameters<typeof wit
   await wait(`[...document.querySelectorAll('[role=option]')].some(o => o.textContent.includes('Stop now'))`);
   await evaluate(`[...document.querySelectorAll('[role=option]')].find(o => o.textContent.includes('Stop now')).click()`);
   await wait(`typeof window.releaseRelaySettings === 'function'`);
-  await evaluate(`(() => {
-    window.previousRelaySection = document.querySelector('[data-agents-relay]');
+  // The AI section stays through a redraw of the page, so the redraw is read from the page's own count of them.
+  const redraws = `import('/state/panel-store.ts').then(store => store.panelStore.settingsContent.getSnapshot().epoch)`;
+  await evaluate(`${redraws}.then(epoch => {
+    window.previousRedraw = epoch;
     document.querySelector('#settings-nav [aria-current="true"]').click();
-  })()`);
-  await wait(`document.querySelector('[data-agents-relay="ready"]') && !window.previousRelaySection.isConnected`);
+  })`);
+  await wait(`${redraws}.then(epoch => epoch > window.previousRedraw && !!document.querySelector('[data-agents-relay="ready"]'))`);
   return { wait, release: () => evaluate(`window.releaseRelaySettings()`) };
 }
 

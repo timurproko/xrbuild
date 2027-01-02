@@ -1,7 +1,7 @@
 // The Plugins page: the installed plugins in the sidebar and the selected plugin's detail. features/plugins/plugin-manager.ts
 // publishes what each shows, built from the plugin inventory; these components draw it. The page's controller keeps
 // everything that changes state: saving, the enable switch's request and the source change.
-import { useLayoutEffect, useRef, type FormEvent, type MouseEvent, type ReactNode } from 'react';
+import { Fragment, useLayoutEffect, useRef, type FormEvent, type MouseEvent, type ReactNode } from 'react';
 import { flushSync } from 'react-dom';
 import { pendingSwitch } from './pending-switch.js';
 import type { Plugin } from '../../shared/models/plugin-model.ts';
@@ -107,19 +107,20 @@ export function PluginContent({ paused, unavailable, children }: { paused: boole
 
 function PluginDetail() {
   const { model, epoch } = useStore(panelStore.pluginDetail);
-  return model ? <SelectedPlugin key={epoch} model={model} /> : null;
+  return model ? <SelectedPlugin key={model.plugin.id} model={model} redraw={epoch} /> : null;
 }
 
-function SelectedPlugin({ model }: { model: PluginDetailModel }) {
+/** A redraw (a new `redraw`) rebuilds the detail's controls from the inventory; the settings card decides what it rebuilds. */
+function SelectedPlugin({ model, redraw }: { model: PluginDetailModel; redraw: number }) {
   const { plugin, ctx, actions } = model;
   const availability = usePluginAvailability(plugin);
   const { paused, show, titlesOnly } = availability;
   const samples: Array<{ id: string; name: string; description?: string }> = plugin.samples ?? [];
   const { description, originLabels } = pluginDetailView(plugin);
   const settings: ReactNode = model.hasSettings && !plugin.problem
-    ? <PluginSettingsCard plugin={plugin} ctx={ctx} paused={paused} unavailable={show} titlesOnly={titlesOnly} onConfigSubmit={actions.submitConfig} heading={(action, tabs, saving) => <OwnerHeading id={plugin.id} title="Settings" action={action} tabs={tabs} unavailable={show} saving={saving}>{titlesOnly ? null : <UnsavedLabel plugin={plugin} />}</OwnerHeading>} /> : null;
+    ? <PluginSettingsCard plugin={plugin} ctx={ctx} paused={paused} unavailable={show} titlesOnly={titlesOnly} redraw={redraw} onConfigSubmit={actions.submitConfig} heading={(action, tabs, saving) => <OwnerHeading id={plugin.id} title="Settings" action={action} tabs={tabs} unavailable={show} saving={saving}>{titlesOnly ? null : <UnsavedLabel plugin={plugin} />}</OwnerHeading>} /> : null;
   return <>
-    <Hero plugin={plugin} actions={actions} availability={availability} />
+    <Fragment key={redraw}><Hero plugin={plugin} actions={actions} availability={availability} />
     {plugin.availableOrigins?.length > 1 || plugin.selected === false ? <PluginContent paused={paused} unavailable={show}>
       {titlesOnly ? <div className="card"><h2>Plugin source</h2></div> : <form className="card" id="plugin-source-form" onSubmit={actions.changeSource}>
         <SelectField label="Plugin source" name="origin" value={plugin.selectedOrigin ?? (plugin.selected ? plugin.origin : '')} options={plugin.availableOrigins ?? []} labels={originLabels} defaultLabel="Choose a source" raw />
@@ -128,12 +129,12 @@ function SelectedPlugin({ model }: { model: PluginDetailModel }) {
       </form>}
     </PluginContent> : null}
     <div className="card"><p className="plugin-description">{description}</p>
-      {(plugin.warnings ?? []).map((warning: string) => <p key={warning} className="ds-help" role="status"><Badge tone="warn">Warning</Badge> {warning}</p>)}</div>
+      {(plugin.warnings ?? []).map((warning: string) => <p key={warning} className="ds-help" role="status"><Badge tone="warn">Warning</Badge> {warning}</p>)}</div></Fragment>
     <PluginContent paused={paused} unavailable={show}>
       {settings}
-      {samples.length ? <div className="card"><h2>Sample projects</h2>{titlesOnly ? null : <div className="plugin-sample-list">{samples.map(sample =>
+      <Fragment key={redraw}>{samples.length ? <div className="card"><h2>Sample projects</h2>{titlesOnly ? null : <div className="plugin-sample-list">{samples.map(sample =>
         <div key={sample.id} className="plugin-sample"><div><h3>{sample.name}</h3>{sample.description ? <Help as="p">{sample.description}</Help> : null}</div>
-          <button type="button" className="action-button" data-import-sample={sample.id} onClick={() => actions.importSample(sample)}>Import</button></div>)}</div>}</div> : null}
+          <button type="button" className="action-button" data-import-sample={sample.id} onClick={() => actions.importSample(sample)}>Import</button></div>)}</div>}</div> : null}</Fragment>
     </PluginContent>
   </>;
 }
