@@ -58,3 +58,35 @@ real recogniser) and the typed-commands browser-level test. The typed-commands t
 The layout test draws both states in Chrome at three window shapes and checks that nothing is cut off or overlaps; it also needs
 `XRB_PLUGIN_API` and `XRB_TEST_BROWSER`, and is skipped without a browser. The boot test starts the app through `src/main.tsx`
 in Chrome, as a window does, and fails if start-up throws or the test app is not drawn; it needs the same two variables.
+
+## Voice run
+
+`pnpm voice-run` says every case to the real Gift Workshop scene with synthesized voices, then types it, and saves what
+happened, so a fault in hearing is told apart from one in understanding without anyone speaking. The cases come from the
+controls the app declares on each step, said in the wordings of `test/voice-run/phrasing/en.mjs`: each option, number
+(inside and outside its range, biggest and smallest), switch and button, fields opened, filled, dictated into and left,
+commands said into a field, steps by name and number (and steps not open yet), the order question, sentences that must do
+nothing, several commands in a row, free speech that fills a whole form and a whole order by voice. A new control is covered
+by the next run. What a case must do is what the same request does by click; the run compares the screen after both.
+
+Sound enters where the microphone does (100 ms chunks into the speech controller), so the run covers sentence ends, language
+detection, the transcript, the command and the change on the controls. Piper renders the sentences on this computer
+(`test/voice-run/voices.mjs` pins its Windows release and three voices under public-domain or CC0 licences); each is kept in
+the ignored `.audio` folder, so a run hears the sound the run before it heard. Each case takes one voice, speed and noise level
+picked from its id (`--variants all` says it in each). Synthesized voices are clearer than people: a good score is not proof
+that the app hears a person as well.
+
+- `--only <pattern>`, `--case <id>`, `--failed` (the run before's failures) or `--quick` pick the cases; `--mode speech|typed`,
+  `--set tuning|held-out` and `--list` narrow it.
+- `--settings '<json>'` or a file changes Voice Assistant's settings, `--model <module>` puts in a commands model (the module
+  exports `createModel(settings)`; without one only the fixed phrases understand sentences) and `--rules off` turns the fixed
+  phrases off, all without editing code.
+- Each run writes `results.jsonl` (per case: what was said, the audio, the heard words and language, the actions chosen, the
+  expected and actual screen, times and the failed stage), `summary.md` and `summary.json` to `test/voice-run/.runs/`, and
+  compares with the run before (or `--against <folder>`): better, worse, unchanged.
+- `phrasing/en.held-out.mjs` is a second set of wordings that tuning must never read; it is scored on its own line.
+- A language is added as data: its voices in `voices.mjs` and its `phrasing/<language>.mjs` and `.held-out.mjs`.
+
+`test/voice-run.test.mjs` runs the quick set (`test/voice-run/quick.mjs`) from clips committed in `test/voice-run/clips`, so a
+pull request needs no synthesizer; a case that passed must keep passing. `pnpm voice-run --render-quick` renders those clips
+again after a wording changes. The run needs `XRB_CORE` only when this project is outside the core checkout.

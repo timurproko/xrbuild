@@ -1,2 +1,5 @@
 test/speech/.models/
 test/speech/.work/
+test/voice-run/.audio/
+test/voice-run/.engine/
+test/voice-run/.runs/
