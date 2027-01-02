@@ -17,6 +17,10 @@ export const controls = [
   () => new Kit.Trackball('Trackball', 0.056),
   () => new Kit.Dialog({ title: 'Dialog', text: 'Body' }),
   () => new Kit.TextField({ title: 'Field', placeholder: 'Type' }),
+  () => new Kit.Swatches('Swatches', [{ value: 'red', label: 'Red', color: '#d9443b' }, { value: 'gold', label: 'Gold', color: '#d8a93b' }], 1),
+  () => new Kit.OptionTiles('Tiles', [{ value: 'a', label: 'A', caption: 'First', model: new THREE.Group() }, { value: 'b', label: 'B', caption: 'Second', model: new THREE.Group() }], 0),
+  () => new Kit.StepBar(['Gift', 'Card', 'Done']),
+  () => new Kit.Stepper('Quantity', 2, 1, 5),
 ];
 function graphics(object: THREE.Object3D): unknown[] {
   const result: unknown[] = [];

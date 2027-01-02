@@ -7,6 +7,7 @@ import { isHandId, isRaySource, PokeTarget, type AnyTarget, type EventSource, ty
 import { Label } from './label.ts';
 import { COLORS } from './theme.ts';
 import { VisualResources } from './resources.ts';
+import { HighlightRing, type BodyBounds } from './highlight.ts';
 import { defaultTheme, registerVisualStyle, resolveUiKitTheme, styleMesh, type UiKitThemeSelection } from './visual-theme.ts';
 
 /** Disabled look: colours move this far toward the tint; opacity stays (nothing goes see-through). */
@@ -38,10 +39,14 @@ export abstract class Control extends THREE.Group {
   private dim = 1;
   protected readonly visuals = new VisualResources();
   private readonly targetSubscriptions: (() => void)[] = [];
+  private ring: HighlightRing | null = null;
+  private layout: 'below' | 'above' = 'below';
+  private belowY: number;
   private disposed = false;
 
   constructor(title: string, labelY: number) {
     super();
+    this.belowY = labelY;
     this.userData.control = this;
     this.userData.ambientOcclusion = false;
     registerVisualStyle(this, { prepare: theme => ({ commit: () => { this.theme = theme; }, discard() {}, refresh: () => this.refreshTheme() }) });
@@ -54,7 +59,61 @@ export abstract class Control extends THREE.Group {
 
   /** Places the title (and the status under it) this far below the control's centre, so a row can share one title line. */
   setTitleOffset(offset: number): void {
-    this.title.position.y = -offset; this.status.position.y = -offset - 0.0115;
+    this.belowY = -offset;
+    if (this.layout === 'below') { this.title.position.y = -offset; this.status.position.y = -offset - 0.0115; }
+  }
+
+  /** Where the title sits: under the control (default), or above its left edge with the status line (its value) above the right edge. */
+  get titleLayout(): 'below' | 'above' { return this.layout; }
+  setTitleLayout(layout: 'below' | 'above'): void {
+    if (layout === this.layout) return;
+    if (layout === 'below') {
+      this.layout = layout;
+      this.title.setAlign('center'); this.status.setAlign('center');
+      this.title.position.set(0, this.belowY, 0.001); this.status.position.set(0, this.belowY - 0.0115, 0.001);
+      return;
+    }
+    const body = this.bodyBounds();
+    if (!body) return;
+    this.layout = layout;
+    this.title.setAlign('left'); this.status.setAlign('right');
+    this.title.position.set(body.minX, body.maxY + 0.0115, 0.001);
+    this.status.position.set(body.maxX, body.maxY + 0.0115, 0.001);
+  }
+
+  /** Voice (or anything else that is not a hand) just changed this control: a ring is drawn around its body until this is turned off. */
+  highlighted = false;
+  get highlightRing(): HighlightRing | null { return this.ring; }
+  setHighlighted(on: boolean): void {
+    this.highlighted = on;
+    if (on && !this.ring) {
+      const body = this.bodyBounds();
+      if (!body) return;
+      this.ring = new HighlightRing();
+      this.add(this.ring);
+      this.ring.fit(body, this.theme.colors.accent);
+    }
+    this.ring?.show(on);
+  }
+
+  /**
+   * The body of the control in its own frame: everything visible except its title and status and what is marked
+   * `userData.outsideBody`. Null when nothing is drawn.
+   */
+  protected bodyBounds(): BodyBounds | null {
+    this.updateWorldMatrix(true, true);
+    const inverse = this.matrixWorld.clone().invert(), box = new THREE.Box3(), part = new THREE.Box3(), matrix = new THREE.Matrix4();
+    const visit = (object: THREE.Object3D) => {
+      if (object === this.title || object === this.status || object.userData.outsideBody || !object.visible) return;
+      const mesh = object as THREE.Mesh;
+      if (mesh.isMesh && mesh.geometry) {
+        if (!mesh.geometry.boundingBox) mesh.geometry.computeBoundingBox();
+        if (mesh.geometry.boundingBox && !mesh.geometry.boundingBox.isEmpty()) box.union(part.copy(mesh.geometry.boundingBox).applyMatrix4(matrix.multiplyMatrices(inverse, mesh.matrixWorld)));
+      }
+      for (const child of object.children) visit(child);
+    };
+    for (const child of this.children) visit(child);
+    return box.isEmpty() ? null : { minX: box.min.x, maxX: box.max.x, minY: box.min.y, maxY: box.max.y, maxZ: box.max.z };
   }
 
   /** Retains Group.attach for scene objects; an Interactor registers this control's targets. */
@@ -124,6 +183,7 @@ export abstract class Control extends THREE.Group {
     this.cancel();
     for (const off of this.targetSubscriptions) off();
     this.targetSubscriptions.length = 0;
+    this.ring?.dispose(); this.ring = null;
     this.visuals.dispose();
     this.removeFromParent();
   }

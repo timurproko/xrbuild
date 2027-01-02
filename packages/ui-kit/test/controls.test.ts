@@ -10,7 +10,7 @@ import { ArrowRight } from 'lucide';
 import { Segmented } from '../src/segmented.ts';
 import { Slider } from '../src/slider.ts';
 import { Label } from '../src/label.ts';
-import { GlassCard, TextField } from '../src/index.ts';
+import { GlassCard, OptionTiles, StepBar, Stepper, Swatches, TextField } from '../src/index.ts';
 import { setMuted } from '../src/sound.ts';
 import { Switch } from '../src/switch.ts';
 import { Trackball } from '../src/trackball.ts';
@@ -822,4 +822,68 @@ test('text field: a focused field takes the keyboard (type, Backspace, Shift+Ent
     name.dispose(); note.dispose();
     assert.equal(handlers.size, 0);
   } finally { [g.addEventListener, g.removeEventListener] = saved; }
+});
+
+test('swatches and option tiles: one picked, announced by its value; a disabled control ignores input but code and voice may still pick', () => {
+  const swatches = new Swatches('Color', [{ value: 'red', label: 'Red', color: '#d9443b' }, { value: 'gold', label: 'Gold', color: '#d8a93b' }, { value: 'blue', label: 'Blue', color: '#4a7dff' }], 0);
+  const seen = events(swatches, ['change']);
+  swatches.select(1, 'mouse'); swatches.select(1, 'mouse'); swatches.select(9, 'mouse');
+  assert.deepEqual(seen.map((e) => e.detail), [{ index: 1, value: 'gold', source: 'mouse' }]);
+  assert.equal(swatches.status.value, 'Selected: Gold');
+  swatches.setEnabled(false);
+  swatches.select(2, 'hand');
+  assert.equal(swatches.index, 1, 'a disabled control ignores a hand');
+  swatches.select(2, 'voice');
+  assert.equal(swatches.index, 2);
+  const tiles = new OptionTiles('Gift', [{ value: 'box', label: 'Box', caption: 'Wrapped', model: new THREE.Group() }, { value: 'ball', label: 'Ball', caption: 'Round', model: new THREE.Group() }]);
+  const tileSeen = events(tiles, ['change']);
+  assert.equal(tiles.index, -1);
+  assert.equal(tiles.status.value, 'Nothing picked');
+  tiles.select(1, 'hand');
+  assert.deepEqual(tileSeen.map((e) => e.detail), [{ index: 1, value: 'ball', source: 'hand' }]);
+  const model = tiles.items[1].model;
+  const before = model.rotation.y;
+  tiles.update(0.5);
+  assert.notEqual(model.rotation.y, before, 'the picked tile\'s model turns');
+  swatches.dispose(); tiles.dispose();
+});
+
+test('step bar: reached steps go back when pressed, the current and later ones do not; stepper stays in its range', () => {
+  const bar = new StepBar(['Gift', 'Card', 'Delivery', 'Done']);
+  const seen = events(bar, ['change']);
+  bar.set(2, 2);
+  assert.deepEqual([0, 1, 2, 3].map((i) => bar.canGo(i)), [true, true, false, false]);
+  bar.go(3, 'mouse'); bar.go(2, 'mouse'); bar.go(0, 'mouse');
+  assert.deepEqual(seen.map((e) => e.detail), [{ index: 0, source: 'mouse' }]);
+  bar.set(1, 2);
+  assert.equal(bar.canGo(2), true, 'a step reached earlier stays reachable after going back');
+  bar.setEnabled(false);
+  bar.go(0, 'hand');
+  assert.equal(seen.length, 1);
+  const stepper = new Stepper('Quantity', 2, 1, 3);
+  const changes = events(stepper, ['change']);
+  stepper.set(3, 'mouse'); stepper.set(4, 'mouse'); stepper.set(0, 'voice');
+  assert.deepEqual(changes.map((e) => e.detail), [{ value: 3, source: 'mouse' }, { value: 1, source: 'voice' }]);
+  assert.equal(stepper.status.value, 'Value: 1');
+  bar.dispose(); stepper.dispose();
+});
+
+test('the voice highlight draws a ring around a control\'s body, never its title, and takes it away; a title can sit above with the value at the right', () => {
+  const toggle = new Switch('Switch');
+  assert.equal(toggle.highlightRing, null, 'no ring until one is asked for');
+  toggle.setHighlighted(true);
+  const ring = toggle.highlightRing!;
+  assert.ok(toggle.highlighted && ring.on && ring.visible);
+  assert.ok(Math.abs(ring.position.y) < 0.001, 'centred on the body, not stretched down to the title');
+  toggle.setHighlighted(false);
+  assert.ok(!toggle.highlighted && !ring.on);
+  const field = new TextField({ title: 'Name', width: 0.13 });
+  field.setHighlighted(true);
+  assert.ok(Math.abs(field.highlightRing!.position.y) < 0.001, 'a field\'s ring is around its well, not its title or hint');
+  toggle.setTitleLayout('above');
+  assert.ok(toggle.title.position.y > 0 && toggle.status.position.y === toggle.title.position.y);
+  assert.ok(toggle.title.position.x < 0 && toggle.status.position.x > 0, 'title at the left edge, value at the right');
+  toggle.setTitleLayout('below');
+  assert.ok(toggle.title.position.y < 0 && toggle.title.position.x === 0);
+  toggle.dispose(); field.dispose();
 });
