@@ -8,6 +8,7 @@ import { HandEdgeCursor, KP } from '../../hands.ts';
 import type { SceneHand } from '../../scene-hands.ts';
 import { GrabTarget, PinchTarget, PokeTarget, VolumeTarget, type AnyTarget, type EventSource, type RaySource, type Target, type TargetEvent, type TargetKind } from './targets.ts';
 import { DEFAULT_TUNING, type InteractionTuning } from './tuning.ts';
+import { GlassTouches } from './glass-touch.ts';
 import { pointerProvenance } from '../../pointer-provenance.ts';
 
 const HAND_JOINTS = Array.from({ length: 21 }, (_, i) => i);
@@ -30,6 +31,18 @@ export interface RayPointerState {
   /** where the ray meets the hovered (or held) target */
   hit: THREE.Vector3 | null;
   down: boolean;
+}
+
+/** A press by any input, whether or not it took a target (Interactor.onPress). */
+export interface PressEvent {
+  /** the input: the kind of target a hand took by touch ('poke' for a fingertip pushed through the glass), or the ray pointer */
+  source: EventSource;
+  /** hand id (>= 0), -1 for the mouse, -2 and below for controllers and hand rays */
+  handId: number;
+  /** the target the press took, or null where it took none (empty space, a panel, a model) */
+  target: AnyTarget | null;
+  /** a press that took no target: the pointer's ray, or for a fingertip a ray along the finger through the tip */
+  ray: THREE.Ray | null;
 }
 
 export interface RayDownOptions {
@@ -128,11 +141,13 @@ export class Interactor {
   private neutralEvidence: ((hand: SceneHand['hand']) => { pinch: boolean; grab: boolean }) | undefined;
   private rearm = new Map<number, { sequence: number | null; pinch: boolean; grab: boolean; armed: Set<AnyTarget> }>();
   private visibleCapture = new Set<number>();
+  private readonly pressListeners = new Set<(e: PressEvent) => void>();
+  private readonly glassTouches = new GlassTouches();
   /** Explicit input discontinuity only. Ordinary live interaction keeps its existing policy. */
   resetRecordedInput(neutralEvidence?: (hand: SceneHand['hand']) => { pinch: boolean; grab: boolean }): void {
     this.neutralEvidence = neutralEvidence;
     for (const [id, c] of [...this.captures]) if (!this.rays.has(id)) this.end(id, c, 'lost');
-    this.memory.clear(); this.rearm.clear(); this.visibleCapture.clear(); this.recordedBarrier = true;
+    this.memory.clear(); this.rearm.clear(); this.visibleCapture.clear(); this.glassTouches.clear(); this.recordedBarrier = true;
   }
 
   constructor(options: InteractorOptions = {}) {
@@ -166,6 +181,22 @@ export class Interactor {
     if (!this.modal) return true;
     for (let o: THREE.Object3D | null = t.object; o; o = o.parent) if (o === this.modal) return true;
     return false;
+  }
+
+  /**
+   * Hears every press from now on, whether or not it takes a target: a ray pointer's press (the mouse, a controller, a
+   * hand's ray), a hand taking a target by touch, and a free index fingertip pushed through the glass where it takes none.
+   * Called before the pressed target's own `start`, so a control can react to a press elsewhere first (a text field is
+   * left by a press outside it). Returns the unsubscribe.
+   */
+  onPress(listener: (e: PressEvent) => void): () => void {
+    this.pressListeners.add(listener);
+    return () => { this.pressListeners.delete(listener); };
+  }
+
+  private pressed(e: PressEvent): void {
+    if (this.inputBlocked) return;
+    for (const listener of [...this.pressListeners]) listener(e);
   }
 
   add<T extends AnyTarget>(target: T): T {
@@ -310,6 +341,8 @@ export class Interactor {
       mem.hovered = keep;
     }
     for (const id of [...this.memory.keys()]) if (!present.has(id) && id !== MOUSE_ID) this.memory.delete(id);
+    const free = (id: number) => this.pressListeners.size > 0 && !this.captures.has(id) && !this.directPaused.has(id);
+    for (const t of this.glassTouches.update(hands, unitsPerMetre, free)) this.pressed({ source: 'poke', handId: t.handId, target: null, ray: t.ray });
 
     // Ray pointers: hover from each one's last ray.
     for (const p of this.rays.values()) {
@@ -466,6 +499,8 @@ export class Interactor {
     p.down = true;
     if (id !== MOUSE_ID && this.captures.has(id)) return false;
     const hit = this.pick(ray, options.kinds);
+    // A press that may take a poke target presses wherever it lands; a grab-only press that takes nothing is no press.
+    if (hit || !options.kinds || options.kinds.includes('poke')) this.pressed({ source: p.source, handId: id, target: hit?.target ?? null, ray: ray.clone() });
     if (!hit) return false;
     const c: Capture = { target: hit.target, source: p.source, depth: hit.target.kind === 'poke' ? hit.target.travel : 0, local: hit.local, world: hit.world, points: [] };
     this.captures.set(id, c);
@@ -734,6 +769,7 @@ export class Interactor {
     const capture: Capture = { target: c.target, source: c.target.kind, depth: c.depth, local: c.local.clone(), world: c.world.clone(), points: c.points, ...(c.top !== undefined && c.target.kind === 'poke' && c.top !== c.target.top ? { top: c.top } : {}) };
     this.captures.set(id, capture);
     if (c.target.kind === 'poke') this.touchPressCount++;
+    this.pressed({ source: c.target.kind, handId: id, target: c.target, ray: null });
     c.target.emit(this.event('start', c.target, c.target.kind, id, h, capture, null));
   }
 

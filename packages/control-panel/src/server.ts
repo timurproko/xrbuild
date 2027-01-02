@@ -600,12 +600,14 @@ export function createServer(opts: ServerOptions = {}): PanelServer {
     // Like the rendering report, a run's AI call is a scoped POST from a managed app page, not a panel write.
     const aiCall = method === 'POST' && url.pathname === '/api/app-ai';
     const handsReport = method === 'POST' && url.pathname === '/api/app-hands';
+    // A running page asks whether a Debug Test wants it measured and reports what it measured, like the hand report.
+    const measureReport = method === 'POST' && url.pathname === '/api/app-measurements';
     const headsetReport = method === 'POST' && url.pathname === '/api/headset/frame';
     // The running headset page's still of both eyes, or its word that the room shows, answering the request the panel put to it.
     const eyeUpload = method === 'POST' && url.pathname === '/api/headset-eyes';
-    const reject = checkRequest(report || aiCall || handsReport || headsetReport || eyeUpload ? 'GET' : method, req.headers, port);
+    const reject = checkRequest(report || aiCall || handsReport || measureReport || headsetReport || eyeUpload ? 'GET' : method, req.headers, port);
     if (reject) throw new HttpError(403, reject);
-    if (report || aiCall || handsReport || eyeUpload) {
+    if (report || aiCall || handsReport || measureReport || eyeUpload) {
       const origin = managedAppOrigin(req.headers.origin);
       if (!origin) throw new HttpError(403, 'Origin is not a managed app origin');
       res.setHeader('access-control-allow-origin', origin);
@@ -683,6 +685,28 @@ export function createServer(opts: ServerOptions = {}): PanelServer {
       panel.reportRenderingBaseline(url.searchParams, body);
       res.writeHead(204, { 'cache-control': 'no-store' }).end();
       return;
+    }
+
+    if (measureReport) {
+      if (!panel.componentSettingsScope(url.searchParams)) throw new HttpError(404, 'App measurement scope is not active');
+      const raw = await readBody(req, 64 * 1024);
+      let body: unknown;
+      try { body = JSON.parse(raw.toString('utf8')); } catch { throw new HttpError(400, 'Invalid measurement report'); }
+      const project = url.searchParams.get('project')!;
+      const added = panel.appMeasurements.report(project, body), asked = panel.appMeasurements.pending(project);
+      return sendJson(res, 200, { run: asked?.run ?? null, go: asked?.go ?? false, added });
+    }
+
+    // The Debug Test that wants an app measured asks for it here and reads the readings back.
+    if (url.pathname === '/api/app-measurements' && method === 'GET') return sendJson(res, 200, { readings: panel.appMeasurements.read(url.searchParams.get('project') ?? '') });
+    if (url.pathname === '/api/app-measurements/request' && ['POST', 'DELETE'].includes(method)) {
+      if (method === 'DELETE') { panel.appMeasurements.clear(); return sendJson(res, 200, { ok: true }); }
+      let body: { projects?: unknown; run?: unknown; go?: unknown };
+      try { body = JSON.parse((await readBody(req, 1024)).toString('utf8') || '{}'); } catch { throw new HttpError(400, 'Invalid measurement request'); }
+      if (body.go === true) { panel.appMeasurements.release(); return sendJson(res, 200, { ok: true }); }
+      if (!Array.isArray(body.projects) || !body.projects.length || body.projects.length > 4 || body.projects.some(id => typeof id !== 'string' || !id || id.length > 160) || typeof body.run !== 'string' || !/^[\w-]{1,64}$/.test(body.run)) throw new HttpError(400, 'Name the app and the run to measure.');
+      panel.appMeasurements.ask(body.projects as string[], body.run);
+      return sendJson(res, 200, { ok: true });
     }
 
     if (handsReport) {

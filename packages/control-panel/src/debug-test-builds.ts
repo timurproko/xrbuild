@@ -1,6 +1,7 @@
 import fs from 'node:fs';
 import path from 'node:path';
 import { ascendisBuild, BENCH_COMMAND_LABELS, benchCommands, benchCommandsFor, findBenchExe, hasBench, readBenchUsage, smoothingAvailable, trackerBuilds, type PrerequisiteGroup } from '@xr-build/pc-checks/engine';
+import { missingVoiceFiles, voiceFiles } from './voice-model-store.ts';
 import { liveCorrectionRegistry } from './hand-correction-state.ts';
 import { resolvedHostFreshness } from './host-build.ts';
 import type { TestPrerequisite } from '../ui/shared/models/debug-tests.ts';
@@ -15,6 +16,8 @@ export type BuildPorts = {
   benchUsage(): Promise<{ code: number; lines: string[] }>;
   /** Whether the skeleton layers offer Smoothing. */
   smoothing(): Promise<boolean>;
+  /** How many of Voice Assistant's model files are missing or damaged on this PC. */
+  voiceModelsMissing?(): Promise<number>;
 };
 
 /** The panel's own reads: the same ones GET /api/host, the checks' bench:hands runs and GET /api/hands/correction make. */
@@ -23,6 +26,7 @@ export const panelBuildPorts = (core: string, workspace: string): BuildPorts => 
   host: () => resolvedHostFreshness(core, workspace),
   benchUsage: () => readBenchUsage(workspace),
   smoothing: async () => smoothingAvailable((await liveCorrectionRegistry(core, workspace)).plugins),
+  voiceModelsMissing: async () => (await missingVoiceFiles(core, workspace, await voiceFiles(core))).length,
 });
 
 // Running bench:hands takes seconds, so its answer is kept this long while the workspace's package.json stays the same.
@@ -42,7 +46,7 @@ export class BuildNeeds {
   /** The rows `rows` lists for these needs, by name only, before they are read. */
   names(needs: PrerequisiteGroup[]): { id: string; label: string }[] {
     const all: [PrerequisiteGroup, string, string][] = [['host', 'host', 'XR Build host'], ['hand-tracker', 'hand-tracker', 'Hand tracker'], ['camera-recorder', 'camera-recorder', 'Camera recorder'],
-      ['bench-hands', 'bench-hands', 'bench:hands'], ['ascendis', 'ascendis', 'Ascendis'], ['smoothing', 'smoothing', 'Smoothing']];
+      ['bench-hands', 'bench-hands', 'bench:hands'], ['ascendis', 'ascendis', 'Ascendis'], ['smoothing', 'smoothing', 'Smoothing'], ['voice-models', 'voice-models', 'Voice model files']];
     return all.filter(([need]) => needs.includes(need)).map(([, id, label]) => ({ id, label }));
   }
 
@@ -68,6 +72,12 @@ export class BuildNeeds {
     if (needs.includes('smoothing')) {
       const available = await this.ports.smoothing().catch(() => null);
       items.push(available === null ? blocked('smoothing', 'Smoothing', 'Could not be checked') : available ? ready('smoothing', 'Smoothing') : missing('smoothing', 'Smoothing', 'Not available', 'update'));
+    }
+    // The files are licensed and large: the App card's Models row downloads them after the license is accepted there, never this row.
+    if (needs.includes('voice-models')) {
+      const missingFiles = await this.ports.voiceModelsMissing?.().catch(() => null) ?? null;
+      items.push(missingFiles === null ? blocked('voice-models', 'Voice model files', 'Could not be checked')
+        : missingFiles === 0 ? ready('voice-models', 'Voice model files') : blocked('voice-models', 'Voice model files', `${missingFiles} missing. Download them in App > Models`));
     }
     return items;
   }

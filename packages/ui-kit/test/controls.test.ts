@@ -10,7 +10,7 @@ import { ArrowRight } from 'lucide';
 import { Segmented } from '../src/segmented.ts';
 import { Slider } from '../src/slider.ts';
 import { Label } from '../src/label.ts';
-import { GlassCard, Keyboard, OptionTiles, StepBar, Stepper, Swatches, TextField, accentThemeFor } from '../src/index.ts';
+import { Board, GlassCard, Keyboard, OptionTiles, StepBar, Stepper, Swatches, TextField, accentThemeFor, focusedTextField, keepTextFocus } from '../src/index.ts';
 import { setMuted } from '../src/sound.ts';
 import { Switch } from '../src/switch.ts';
 import { Trackball } from '../src/trackball.ts';
@@ -881,6 +881,121 @@ test('keyboard: a hand poke and a controller ray each type a letter, and Done le
   for (let i = 0; i < 90; i++) run();
   assert.equal(kb.visible, false);
   field.dispose();
+});
+
+// ---- leaving a text field by a press outside it ----------------------------------------------
+
+/** A form as an app lays it out: a board behind the glass, two fields, a button, the headset keyboard in front, and a plate that keeps the field as the voice pill does. */
+function form() {
+  let clock = 0;
+  const ix = new Interactor({ now: () => clock });
+  const scene = new THREE.Scene();
+  const panel = new Board({ width: 0.5, height: 0.3 });
+  panel.position.z = -0.01;
+  const name = new TextField({ title: 'Name' }), city = new TextField({ title: 'City' });
+  const go = new Button({ title: 'Go', text: 'Go', shape: 'pill' });
+  const kb = new Keyboard({ presenting: () => true, tilt: 0 });
+  name.position.set(-0.1, 0.08, 0); city.position.set(-0.1, 0, 0); go.position.set(0.15, 0.08, 0); kb.position.set(0, -0.22, 0.03);
+  const plate = new THREE.Mesh(new THREE.PlaneGeometry(0.1, 0.03), new THREE.MeshBasicMaterial());
+  plate.position.set(0.15, -0.1, 0.004);
+  const unkeep = keepTextFocus(plate);
+  scene.add(panel, name, city, go, kb, plate);
+  scene.updateMatrixWorld(true);
+  for (const control of [name, city, go, kb]) control.attach(ix);
+  const frame = (hands: SceneHand[] = []) => { clock += 1000 / 60; ix.update(hands, 1); for (const control of [name, city, go, kb]) control.update(1 / 60); };
+  const click = (x: number, y: number) => { ix.pointerMove(rayAt(x, y)); frame(); ix.pointerDown(rayAt(x, y)); frame(); ix.pointerUp(); frame(); };
+  const closed = events(name, ['close']);
+  const clicked = events(go, ['click']);
+  return { ix, name, city, go, kb, frame, click, closed, clicked, dispose: () => { unkeep(); for (const control of [name, city, go, kb]) control.dispose(); } };
+}
+
+test('text field: a press on the empty panel or outside it, by the mouse, a controller or a hand\'s ray, leaves the field and keeps its text', () => {
+  const f = form();
+  const HAND_RAY = -3;
+  f.click(-0.1, 0.08);
+  assert.equal(f.name.focused, true, 'a click focuses the field');
+  f.name.insert('Anna');
+  for (let i = 0; i < 40; i++) f.frame();
+  assert.equal(f.kb.visible, true, 'the headset keyboard is open');
+  f.click(0.05, -0.1);
+  assert.equal(f.name.focused, false, 'the empty panel is outside');
+  assert.equal(focusedTextField(), null);
+  assert.equal(f.name.value, 'Anna', 'the text stays');
+  for (let i = 0; i < 90; i++) f.frame();
+  assert.equal(f.kb.visible, false, 'the keyboard closes');
+  f.name.focus('mouse');
+  assert.equal(f.ix.rayDown(CTRL, rayAt(1.5, 1.5), {}, 'controller'), false);
+  f.ix.rayUp(CTRL); f.frame();
+  assert.equal(f.name.focused, false, 'the space around the panel is outside');
+  f.name.focus('mouse');
+  f.ix.rayDown(HAND_RAY, rayAt(0.05, -0.1), { kinds: ['poke', 'pinch'] }, 'hand-ray'); f.ix.rayUp(HAND_RAY); f.frame();
+  assert.equal(f.name.focused, false);
+  assert.deepEqual(f.closed.map(e => e.detail.source), ['mouse', 'controller', 'hand-ray']);
+  for (let i = 0; i < 60; i++) f.frame();
+  assert.equal(f.name.focused, false, 'nothing focuses it again by itself');
+  f.dispose();
+});
+
+test('text field: a press on another control leaves the field and does that control\'s action; another field takes the focus', () => {
+  const f = form();
+  f.name.focus('mouse');
+  f.click(0.15, 0.08);
+  assert.equal(f.name.focused, false);
+  assert.deepEqual(f.clicked.map(e => e.detail.source), ['mouse'], 'the same press clicks the button');
+  f.name.focus('mouse');
+  f.click(-0.1, 0);
+  assert.deepEqual([f.name.focused, f.city.focused], [false, true], 'a press on another field moves to it');
+  assert.equal(focusedTextField(), f.city);
+  f.dispose();
+});
+
+test('text field: a press on the field itself, its clear button or the headset keyboard keeps it; a grab that takes nothing is no press', () => {
+  const f = form();
+  f.name.focus('mouse');
+  f.name.insert('Anna');
+  f.click(-0.1, 0.08);
+  assert.equal(f.name.focused, true);
+  f.click(-0.1 + 0.13 / 2 - 0.0105, 0.08);
+  assert.deepEqual([f.name.focused, f.name.value], [true, ''], 'the clear button empties the field and keeps it');
+  for (let i = 0; i < 40; i++) f.frame();
+  const key = keyAt(f.kb, '10');
+  f.click(key.x, key.y - 0.22);
+  assert.deepEqual([f.name.focused, f.name.value], [true, 'a'], 'a key types and keeps the field');
+  f.click(f.kb.width / 2 - 0.004, -0.22);
+  assert.equal(f.name.focused, true, 'the keyboard\'s tray is not outside either');
+  f.click(0.15, -0.1);
+  assert.equal(f.name.focused, true, 'an object that keeps the field, such as the voice pill, is not outside');
+  f.ix.rayDown(CTRL, rayAt(0.05, -0.1), { kinds: ['grab'] }, 'controller'); f.ix.rayUp(CTRL); f.frame();
+  assert.equal(f.name.focused, true);
+  assert.deepEqual(f.closed, []);
+  f.dispose();
+});
+
+test('text field: a fingertip pushed through the glass on the empty panel leaves the field; a poke on the field, a key or an object that keeps it keeps it, a poke on a button presses it', () => {
+  const f = form();
+  const touch = (x: number, y: number, depths: number[]) => { for (const z of depths) f.frame([hand(1, { tip: [x, y, z] })]); };
+  const poke = (x: number, y: number) => touch(x, y, [0.08, 0.05, 0.02, 0.001, -0.004, -0.004, 0.02, 0.08]);
+  f.frame();
+  poke(-0.1, 0.08);
+  assert.equal(f.name.focused, true, 'a poke focuses the field');
+  poke(-0.1, 0.08);
+  assert.equal(f.name.focused, true, 'a poke on the field itself, through the glass, keeps it');
+  for (let i = 0; i < 40; i++) f.frame();
+  const key = keyAt(f.kb, '10');
+  touch(key.x, key.y - 0.22, [0.08, 0.04, 0.0305, 0.08]);
+  assert.deepEqual([f.name.focused, f.name.value], [true, 'a']);
+  touch(0.15, -0.1, [0.08, 0.02, -0.002, 0.08]);
+  assert.equal(f.name.focused, true, 'a finger through an object that keeps the field keeps it');
+  touch(0.05, -0.1, [0.08, 0.02, 0.003]);
+  assert.equal(f.name.focused, true, 'a finger in front of the glass presses nothing');
+  touch(0.05, -0.1, [-0.002, 0.08]);
+  assert.equal(f.name.focused, false, 'through the glass on the empty panel is a press outside');
+  assert.equal(f.closed.at(-1)!.detail.source, 'hand');
+  f.name.focus('hand');
+  touch(0.15, 0.08, [0.08, 0.03, 0.012, 0.012, 0.08]);
+  assert.equal(f.name.focused, false);
+  assert.deepEqual(f.clicked.map(e => e.detail.source), ['hand'], 'the same poke clicks the button');
+  f.dispose();
 });
 
 test('swatches and option tiles: one picked, announced by its value; a disabled control ignores input but code and voice may still pick', () => {

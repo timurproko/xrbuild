@@ -25,9 +25,10 @@ const specs = {
   recordings: [['capture','Photo and Hands']], 'recorder-video': [['video','Video']], 'webxr-hands': [['browser','Browser'], ['cable','Cable: MR, VR'], ['wifi','Wi-Fi: MR, VR']],
   eyes: [['cable','Cable: VR, MR, VR'], ['wifi','Wi-Fi: VR, MR, VR']],
   'voice-microphone': [['headset','Microphone, speech and Push to talk']],
+  'voice-quest': [['automatic','Load times, memory, frame times and reply times'], ['spoken','Three spoken phrases']],
   'pointer-input': [['models','Realistic models'], ['pointer','Live Pointer'], ['input','Live Input']],
 };
-const headset = new Set(['environment','inputs','handlook','mode','eyes','webxr-hands','render','headset','wake','headset-package','connection','pointer-input','voice-microphone']);
+const headset = new Set(['environment','inputs','handlook','mode','eyes','webxr-hands','render','headset','wake','headset-package','connection','pointer-input','voice-microphone','voice-quest']);
 /** The App launch steps a Headset run has: the readings and the three added steps are for Browser and Desktop. */
 export const HEADSET_LAUNCH_PARTS = ['open', 'reopen'];
 export const platformsFor = id => id === 'launch' ? ['desktop','browser','headset'] : [headset.has(familyOf(id)) ? 'headset' : 'desktop'];
@@ -79,9 +80,10 @@ export function prerequisitesFor(check, platform, part = 'all') {
   if (family === 'headset-package') return ['headset-setup'];
   const builds = buildNeedsFor(check, part);
   if (['turn', 'tune'].includes(family)) return [...builds, 'camera-recording'];
-  if (builds.length) return builds;
+  // The Quest test also needs the Quest's own rows, after the model files it serves.
+  if (builds.length) return family === 'voice-quest' && platform === 'headset' ? ['adb', 'xr-build-dev', ...builds] : builds;
   if (platform !== 'headset' || family === 'webxr-hands' && part === 'browser') return [];
-  const runtime = family === 'mode' || family === 'eyes' || family === 'webxr-hands';
+  const runtime = family === 'mode' || family === 'eyes' || family === 'webxr-hands' || family === 'voice-quest';
   return runtime ? ['adb', 'xr-build-dev'] : ['adb'];
 }
 /** Why a headset check cannot use the Quest it read: without Android platform-tools it names them, never an install. */
