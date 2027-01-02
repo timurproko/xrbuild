@@ -12,6 +12,7 @@ import { freePort } from '../src/host-runner.ts';
 import { launchPreviewBrowser } from '../src/preview-browser.ts';
 import { createServer } from '../src/server.ts';
 import type { CheckRun } from '../ui/shared/models/debug-tests.ts';
+import { prepareDebugTest } from './helpers/debug-test-preparation.ts';
 
 // Source: a reported run of Debug Tests > App launch on Browser, where every launch on both monitors ended with "the
 // browser exited before its window appeared (exit code 9 after 0.0 s)". The panel starts the program that holds the
@@ -51,6 +52,7 @@ test('a Debug test\'s Browser launch opens in the program the test was started f
   t.after(() => app.close());
   // Recycle only the generated copy inside this fixture, not through the system Recycle Bin.
   app.panel.deleteProject = async project => { await fs.rm(project.dir, { recursive: true }); };
+  await prepareDebugTest(app.url, { check: 'launch', part: 'open', platform: 'browser', app: 'preview-source' });
   // curl, which is part of Windows, starts the test: a program that is neither a browser nor the panel's own.
   const curl = path.join(process.env.SystemRoot ?? 'C:\\Windows', 'System32', 'curl.exe');
   const { stdout } = await promisify(execFile)(curl, ['-s', '-X', 'POST', '-H', `origin: ${new URL(app.url).origin}`, '-H', 'content-type: application/json',

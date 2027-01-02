@@ -23,7 +23,7 @@ export function mountPanelExtensions(doc, drawer, origin) {
   if (/^\/(?:design|design-system)(?:\/|$)/.test(doc.defaultView?.location?.pathname ?? '')) return { ready: async () => {}, dispose() {} };
   const sheet = doc.createElement('link'); sheet.rel = 'stylesheet'; sheet.href = new URL('/features/console/panel-extensions.css', origin).href; doc.head.append(sheet);
   const win = doc.defaultView, owners = new Map(), standing = new Map();
-  let disposed = false, loading = null, unreachable = false;
+  let disposed = false, loading = null, unreachable = false, restartFailed = false;
   const sessionClosed = () => !!doc.xrbSessionClosed || !!doc.xrbPanelRestarting;
   const quietNotice = Object.freeze({ close() {} });
   const rootAbort = new AbortController();
@@ -42,7 +42,25 @@ export function mountPanelExtensions(doc, drawer, origin) {
   /** `shown()` says whether the owner's run controls show now; 'ds-console-tab-shown' asks again. `behind`: follow the controls other owners put in the run bar (the camera follows Record), not Pause. */
   function runControl(mount, ownerSignal, shown, behind = false, drawn = null) {
     const slots = new Map();
-    if (drawn) drawn.drawing = () => [...slots.values()].find(entry => entry.element.isConnected)?.element.innerHTML ?? '';
+    let frozen = false;
+    const disabled = new WeakMap();
+    const applyFrozen = element => {
+      element.inert = frozen;
+      for (const control of element.querySelectorAll('button, input, select, textarea')) {
+        if (frozen) {
+          if (!disabled.has(control)) disabled.set(control, { disabled: control.disabled, tooltip: control.getAttribute('data-tooltip') });
+          control.disabled = true; control.setAttribute('data-tooltip', 'Refreshing');
+        } else if (disabled.has(control)) {
+          const previous = disabled.get(control); control.disabled = previous.disabled;
+          if (previous.tooltip === null) control.removeAttribute('data-tooltip'); else control.setAttribute('data-tooltip', previous.tooltip);
+          disabled.delete(control);
+        }
+      }
+    };
+    if (drawn) {
+      drawn.drawing = () => [...slots.values()].find(entry => entry.element.isConnected)?.element.innerHTML ?? '';
+      drawn.setFrozen = value => { frozen = value; for (const entry of slots.values()) applyFrozen(entry.element); };
+    }
     const syncShown = () => { for (const entry of slots.values()) entry.element.hidden = !shown(); };
     const terminal = text => /^(?:ready|stopped|stopping|failed|error|cleanup)\b/i.test(text);
     const scan = () => {
@@ -109,6 +127,7 @@ export function mountPanelExtensions(doc, drawer, origin) {
         slots.set(host, entry); paint();
         Promise.resolve().then(() => dead ? undefined : mount({ element, setStatus, signal: abort.signal, target })).then(cleanup => {
           if (dead) cleanup?.(); else stop = cleanup;
+          applyFrozen(element);
         }).catch(error => { if (!abort.signal.aborted) console.warn('Panel run contribution unavailable', error); });
       }
       for (const [host, entry] of slots) if (!host.isConnected) { entry.stop(); slots.delete(host); }
@@ -136,9 +155,9 @@ export function mountPanelExtensions(doc, drawer, origin) {
     const runControlsShown = () => !tabs.length || tabs.some(tab => tab.inBar);
     return Object.freeze({ version: 1, signal: abort.signal,
       session: Object.freeze({
-        get closed() { return sessionClosed(); }, get unreachable() { return unreachable; }, isUnavailable: isPanelUnavailable,
+        get closed() { return sessionClosed() || owner.frozen; }, get unreachable() { return unreachable; }, isUnavailable: isPanelUnavailable,
         poll(read, options = {}) {
-          const stop = pollPanel(win, { ...options, read, signal: abort.signal, isClosed: sessionClosed }); cleanups.push(stop); return stop;
+          const stop = pollPanel(win, { ...options, read, signal: abort.signal, isClosed: () => sessionClosed() || owner.frozen }); cleanups.push(stop); return stop;
         },
       }),
       ui: Object.freeze({ iconSvg, mountNameEditor,
@@ -147,7 +166,7 @@ export function mountPanelExtensions(doc, drawer, origin) {
       consoleTabs: Object.freeze({ register(options) {
         const id = prefix + options.id;
         dropStanding(owner.key, { tab: id });
-        const owned = drawer.registerTab({ ...options, id, waiting: false }), dispose = owned.dispose, drawn = { id, label: options.label };
+        const owned = drawer.registerTab({ ...options, id, waiting: false }), dispose = owned.dispose, drawn = { id, label: options.label, owned };
         const changed = () => doc.dispatchEvent(new win.CustomEvent('ds-console-tab-shown', { detail: { id, inBar: owned.inBar } }));
         // The owner may dispose its tab itself; its run controls then stop following that tab.
         owned.dispose = () => {
@@ -169,7 +188,7 @@ export function mountPanelExtensions(doc, drawer, origin) {
       } }),
       async request(action, { method = 'GET', body } = {}) {
         if (abort.signal.aborted || !/^[a-z][a-z0-9/-]{0,80}$/.test(action)) throw new Error('Extension retired or invalid operation');
-        if (sessionClosed()) throw extensionFailed(key, method, new ExtensionGap(method));
+        if (sessionClosed() || owner.frozen) throw extensionFailed(key, method, new ExtensionGap(method));
         try {
           const response = await win.fetch(scoped(api + action), { method, cache: 'no-store', signal: abort.signal, headers: body === undefined ? undefined : { 'content-type': 'application/json' }, body: body === undefined ? undefined : JSON.stringify(body) });
           const result = await response.json().catch(error => { if (response.ok) throw error; return {}; });
@@ -187,7 +206,7 @@ export function mountPanelExtensions(doc, drawer, origin) {
   }
   async function activate(item) {
     if (item.version !== 1 || typeof item.key !== 'string' || !item.key.match(/^(bundled|workspace):[a-z0-9-]+$/)) throw new Error('Unsupported panel extension descriptor');
-    const abort = new AbortController(), cleanups = [], owner = { key: item.key, tabs: [], controls: [] };
+    const abort = new AbortController(), cleanups = [], owner = { key: item.key, tabs: [], controls: [], frozen: false };
     const retire = () => { abort.abort(); for (const cleanup of cleanups.splice(0).reverse()) cleanup(); };
     try {
       for (const style of item.styles ?? []) {
@@ -265,14 +284,24 @@ export function mountPanelExtensions(doc, drawer, origin) {
       if (!response.ok) { const error = new Error(value.error || 'Panel extensions unavailable'); error.status = response.status; throw error; }
       unreachable = false;
       if (value.version !== 1 || !Array.isArray(value.extensions) || value.extensions.length > 32) throw new Error('Unsupported extension host');
-      for (const [key, owner] of owners) if (!value.extensions.some(item => item.key === key && JSON.stringify(item) === owner.identity)) { owner.retire(); owners.delete(key); }
+      const updateRestartPending = value.updateRestartPending === true && !restartFailed;
+      for (const [key, owner] of owners) {
+        const matching = value.extensions.some(item => item.key === key && JSON.stringify(item) === owner.identity);
+        const frozen = !matching && updateRestartPending;
+        if (!matching && !frozen) { owner.retire(); owners.delete(key); continue; }
+        if (owner.drawn.frozen !== frozen) {
+          owner.drawn.frozen = frozen;
+          for (const tab of owner.drawn.tabs) { tab.owned.setWaiting(frozen); tab.owned.body.inert = frozen; tab.owned.toolbar.inert = frozen; tab.owned.center.inert = frozen; tab.owned.strip.inert = frozen; }
+          for (const control of owner.drawn.controls) control.setFrozen(frozen);
+        }
+      }
       for (const item of value.extensions) if (!owners.has(item.key)) {
         try { await activate(item); }
         catch (error) { if (!disposed) console.warn('Panel extension unavailable', error); }
       }
       // The panel no longer serves these: a restart removed or turned off their plugins.
-      for (const key of [...standing.keys()]) dropStanding(key);
-      if (!disposed) remember();
+      for (const key of [...standing.keys()]) if (!updateRestartPending || value.extensions.some(item => item.key === key)) dropStanding(key);
+      if (!disposed && ![...owners.values()].some(owner => owner.drawn.frozen) && !(updateRestartPending && standing.size)) remember();
     } catch (error) { if (error?.name !== 'AbortError') unreachable = isPanelUnavailable(error); throw error; }
   }
   const refresh = () => {
@@ -283,6 +312,12 @@ export function mountPanelExtensions(doc, drawer, origin) {
   const onPlugins = () => void refresh().catch(report);
   const stream = event => event.detail?.addEventListener?.('plugins-changed', onPlugins, { signal: rootAbort.signal });
   doc.addEventListener('ds-events', stream);
+  const onUpdateRestart = event => {
+    restartFailed = event.detail?.phase === 'failed';
+    if (restartFailed) void refresh().catch(report);
+  };
+  doc.addEventListener('ds-update-restart', onUpdateRestart);
+  const stopJobs = drawer.onJob(job => { if (job.kind === 'update' && job.state === 'running') restartFailed = false; });
   if (panelRestarting(doc)) for (const [key, last] of Object.entries(memory)) drawStanding(key, last);
   const first = refresh();
   const stopRefresh = pollPanel(win, { read: refresh, signal: rootAbort.signal, isClosed: sessionClosed, interval: 3000, onError: report });
@@ -295,7 +330,7 @@ export function mountPanelExtensions(doc, drawer, origin) {
       } else await first.catch(report);
     },
     dispose() {
-      disposed = true; sheet.remove(); rootAbort.abort(); stopRefresh(); doc.removeEventListener('ds-events', stream);
+      disposed = true; sheet.remove(); rootAbort.abort(); stopRefresh(); stopJobs(); doc.removeEventListener('ds-events', stream); doc.removeEventListener('ds-update-restart', onUpdateRestart);
       for (const key of [...standing.keys()]) dropStanding(key);
       for (const owner of owners.values()) owner.retire(); owners.clear();
     },

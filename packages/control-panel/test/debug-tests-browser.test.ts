@@ -80,13 +80,13 @@ test('Debug Test: choose a later part and stop it at its first step without laun
     await wait(evaluate,`document.querySelector('[role=tooltip]')?.textContent==='Start'`);
     assert.equal(await evaluate(`document.querySelector('#test-run-controls .ds-run-button').getAttribute('aria-label')`),'Start');
     await evaluate(`document.querySelector('#test-run-controls .ds-run-button').click()`);
-    await wait(evaluate,`!!document.querySelector('dialog[open]') && !!${button('Try again')}`);
+    await wait(evaluate,`!!document.querySelector('dialog[open]') && !!${button('Retry')}`);
     // No preparation page: the window names the first step, and lists nothing it builds or installs.
     assert.notEqual(await evaluate(`document.querySelector('dialog[open] strong.ds-dialog-title').textContent`),'Prepare test');
     assert.equal(await evaluate(`document.querySelectorAll('dialog [aria-label="Preparation progress"]').length`),0);
     // The captain's ask: "lets not have stop next button here". The dialog holds only the answers; Stop and Next step are
     // in the header's run control, Next disabled while the preparation question waits for its answer.
-    assert.deepEqual(await evaluate(`Array.from(document.querySelectorAll('dialog[open] button:not(.ds-drag-handle):not(.ds-dialog-resize)'),b=>b.textContent)`),['Try again','Save failure']);
+    assert.deepEqual(await evaluate(`Array.from(document.querySelectorAll('dialog[open] button:not(.ds-drag-handle):not(.ds-dialog-resize)'),b=>b.textContent)`),['Retry','Save failure']);
     assert.deepEqual(await evaluate(`Array.from(document.querySelectorAll('#test-run-controls .ds-run-control > .ds-run-button'),b=>[b.getAttribute('aria-label'),b.disabled,!!b.getClientRects().length])`),[['Stop',false,true],['Next step',true,true]]);
   });
   // Rejoining from a fresh browser has no prior user activation, so Chrome may send a non-cancelable close request.
@@ -96,7 +96,7 @@ test('Debug Test: choose a later part and stop it at its first step without laun
     const rect = (el:string)=>evaluate(`(()=>{const r=${el}.getBoundingClientRect();return {left:r.left,top:r.top,right:r.right,bottom:r.bottom,x:r.x+r.width/2,y:r.y+r.height/2};})()`) as Promise<Box>;
     const dialog = `document.querySelector('${modal}')`;
     await send('Emulation.setDeviceMetricsOverride',{width:1280,height:800,mobile:false,deviceScaleFactor:1});
-    await navigate(panel.url+'debug/#test',`!!document.querySelector('${modal}[open]') && !!${button('Try again')}`);
+    await navigate(panel.url+'debug/#test',`!!document.querySelector('${modal}[open]') && !!${button('Retry')}`);
     // A keyboard reaches the answers: the dialog takes focus when it opens, as the modal one did.
     assert.equal(await evaluate(`!!document.activeElement?.closest('${modal}')`),true,'The test dialog holds focus when it opens');
     await send('Input.dispatchKeyEvent',{type:'keyDown',key:'Escape',code:'Escape',windowsVirtualKeyCode:27});

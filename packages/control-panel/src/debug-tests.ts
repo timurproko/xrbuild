@@ -39,8 +39,8 @@ export type HeadsetState = { tools: boolean; runtime: RuntimeState };
  */
 type StartedJob = Omit<Job, 'lines'>;
 type PrerequisitePorts = {
-  /** Headset setup's rows; with an app identity, also that app's signing. */
-  setup(identity?: SetupIdentity): Promise<PackagerSetupStatus>;
+  /** Headset setup's rows; with an app identity, also that app's signing. `fresh` reads them again rather than reuse an answer. */
+  setup(identity?: SetupIdentity, fresh?: boolean): Promise<PackagerSetupStatus>;
   install(identity: SetupIdentity | undefined, step: string, acceptTerms: boolean): Promise<StartedJob>;
   /** The Quest over the cable, or over Wi-Fi for a step that runs over Wi-Fi alone. */
   headset(connection?: 'cable' | 'wifi'): Promise<HeadsetState>;
@@ -160,7 +160,8 @@ export class DebugTests {
    */
   private async prerequisites(check: string, platform: string, part: string, fresh = false, app = '', running = false): Promise<TestPrerequisites> {
     const port = this.ports.prerequisites, needs = prerequisitesFor(check, platform, part), groups = port ? needs : [], wifi = wifiOnly(check, part);
-    const rows = async (identity?: SetupIdentity) => (await port!.setup(identity).catch(() => null))?.steps ?? [];
+    // During a run the read asks whether a tool went missing since Play, which no kept answer can tell.
+    const rows = async (identity?: SetupIdentity) => (await port!.setup(identity, running).catch(() => null))?.steps ?? [];
     // Each read is independent of the others, so they run at once: the page waits for the slowest, not for their sum.
     const [prepared, setup, headset, built, presets, recording] = await Promise.all([
       this.preparation ? this.preparation.rows(this.selectionOf(check, platform, part, app), fresh, running) : [],
