@@ -36,7 +36,7 @@ const LISTS = {
     ...['left', 'right'].map(side => say(APPEARANCE.touch(side)))],
   mode: () => [say(`${MODE_PARTS[0].name}: starting`), skippable('Put on the headset. Can you see the room?'),
     switchTo('VR'), switchTo('MR'), skippable('Did VR show the app background'), skippable('Can you see the room again in MR?')],
-  hvideo: part => [say(`${part === 'wifi' || part === 'loss' ? 'Wi-Fi' : 'Cable'}: starting`), ...(part === 'cable' || part === 'wifi' ? [skippable('Did the headset show a prompt during the clips')] : [])],
+  hvideo: part => [say(`${part === 'wifi' ? 'Wi-Fi' : 'Cable'}: starting`), skippable('Did the headset show a prompt during the clips')],
   eyes: part => [say(`${LINKS[part]}: starting`), switchTo('VR'), switchTo('MR'), switchTo('VR'), switchTo('MR')],
   'webxr-hands'(part) {
     if (part === 'browser') return [say('Browser: opening the app'), say(BROWSER_VISIBLE), skippable('Browser: recording Hands')];

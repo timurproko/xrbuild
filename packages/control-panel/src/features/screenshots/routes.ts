@@ -91,7 +91,13 @@ export function screenshotRoutes(service: ScreenshotRoutePort): Route[] {
       sendJson(res, 200, await service.video.start(asked));
       return { handled: true };
     }
-    if (key === 'POST headset-video-probe') { sendJson(res, 200, await service.probeHeadsetVideo(await bodyOf())); return { handled: true }; }
+    if (key === 'POST headset-video-probe') {
+      // The probe ends with its request: a caller that gives up (the test's Stop or deadline) leaves no recording behind.
+      const gone = new AbortController();
+      res.on('close', () => { if (!res.writableFinished) gone.abort(); });
+      sendJson(res, 200, await service.probeHeadsetVideo(await bodyOf(), gone.signal));
+      return { handled: true };
+    }
     if (key === 'GET video-formats') { sendJson(res, 200, await service.videoFormats()); return { handled: true }; }
     if (key === 'POST video-stop') { sendJson(res, 200, await service.video.stop()); return { handled: true }; }
     const finished = async () => {

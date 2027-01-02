@@ -24,7 +24,7 @@ const specs = {
   connection: [['cable','Cable'], ['recovery','Cable after Wi-Fi'], ['wifi','Wi-Fi']],
   recordings: [['capture','Photo and Hands']], 'recorder-video': [['video','Video']], 'webxr-hands': [['browser','Browser'], ['cable','Cable: MR, VR'], ['wifi','Wi-Fi: MR, VR']],
   eyes: [['cable','Cable: VR, MR, VR'], ['wifi','Wi-Fi: VR, MR, VR']],
-  hvideo: [['cable','Cable: MR, VR'], ['wifi','Wi-Fi: MR, VR'], ['cap','Cable: run to the cap'], ['near-cap','Cable: Stop near the cap'], ['loss','Wi-Fi: drop while recording']],
+  hvideo: [['cable','Cable: MR, VR'], ['wifi','Wi-Fi: MR, VR']],
   'voice-microphone': [['headset','Microphone, speech and Push to talk']],
   'voice-quest': [['automatic','Load times, memory, frame times and reply times'], ['spoken','Three spoken phrases']],
   'pointer-input': [['models','Realistic models'], ['pointer','Live Pointer'], ['input','Live Input']],
@@ -54,9 +54,9 @@ export const stepAt = (check, table, row) => stepsOf(familyOf(check))[table.find
  * The Quest rows ('test-install', 'quest-wifi') come after the rows that need no headset; the connected Quest is the last row.
  */
 export const PREPARATION = Object.freeze({ 'app-copy': 'Test copy of the app', 'environment-color-package': 'Color package', 'environment-hdr-package': 'HDR package', 'test-package': 'Test app package', 'test-install': 'Test app on the Quest', exe: 'Windows executable', 'quest-wifi': 'Wi-Fi to the Quest' });
-const WIFI_PARTS = { headset: ['wifi'], connection: ['recovery', 'wifi'], eyes: ['wifi'], hvideo: ['wifi', 'loss'], 'webxr-hands': ['wifi'] };
+const WIFI_PARTS = { headset: ['wifi'], connection: ['recovery', 'wifi'], eyes: ['wifi'], hvideo: ['wifi'], 'webxr-hands': ['wifi'] };
 /** A step that runs over Wi-Fi alone, with no cable: its last Prerequisites row is the Quest connected over Wi-Fi. */
-export const wifiOnly = (check, part = 'all') => part === 'wifi' && ['eyes', 'webxr-hands'].includes(check) || ['hvideo-wifi', 'hvideo-loss'].includes(check);
+export const wifiOnly = (check, part = 'all') => part === 'wifi' && ['eyes', 'webxr-hands'].includes(check) || ['hvideo-wifi'].includes(check);
 export function preparationFor(check, platform, part = 'all') {
   const family = familyOf(check);
   if (family === 'environment') return ['app-copy', 'environment-color-package', 'environment-hdr-package'];

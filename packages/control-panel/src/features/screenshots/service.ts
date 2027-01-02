@@ -31,7 +31,7 @@ export interface ScreenshotPorts {
   /** The file of a Hands take the Recorder lists, or null when it lists none with this ID. */
   takeFile(id: string): Promise<string | null>;
   /** The Debug Tests video probe on the run's headset link; without it the probe answers that it is not available. */
-  probeHeadsetVideo?(body: unknown): Promise<unknown>;
+  probeHeadsetVideo?(body: unknown, gone?: AbortSignal): Promise<unknown>;
 }
 
 export class ScreenshotService implements ScreenshotRoutePort {
@@ -96,9 +96,9 @@ export class ScreenshotService implements ScreenshotRoutePort {
     return await this.ports.videoFormats?.() ?? { formats: [] };
   }
 
-  async probeHeadsetVideo(body: unknown): Promise<unknown> {
+  async probeHeadsetVideo(body: unknown, gone?: AbortSignal): Promise<unknown> {
     if (!this.ports.probeHeadsetVideo) throw new HttpError(409, 'This build cannot probe headset video.');
-    return this.ports.probeHeadsetVideo(body);
+    return this.ports.probeHeadsetVideo(body, gone);
   }
 
   async openVideoFolder(record: VideoRecord | null): Promise<void> { const store = this.video.store; return this.ports.openFolder(store.videoRoot, record ? await store.readablePath(record) : undefined); }

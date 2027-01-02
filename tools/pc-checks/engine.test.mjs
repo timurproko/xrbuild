@@ -2278,7 +2278,7 @@ async function questPanel(t, { states, again = states, launch, check = 'inputs',
     if (route === '/api/ping') return send({ app: 'ds-control-panel', workspace: root, projects: root });
     if (route === '/api/projects') return send({ projects: [project] });
     if (route === '/api/hands/presets') return send({ presets: [], selected: 'default', revision: 'h1' });
-    if (route === '/api/screenshots/headset-video-probe' && req.method === 'POST') { VIDEO_CALLS.push(body); return send(VIDEO_PROBE); }
+    if (route === '/api/screenshots/headset-video-probe' && req.method === 'POST') { VIDEO_CALLS.push(body); if (VIDEO_CALLS.length === videoFailsAt) return send({ error: 'The link ended.' }, 409); return send(VIDEO_PROBE); }
     if (route === '/api/projects/launcher/portable-run/platform/headset') return send({ values: { general: { mode: 'mr', inputs: ['hand', 'controller'] } } });
     if (route === '/api/projects/launcher/duplicate' && req.method === 'POST') {
       id = body.folder; copy = path.join(root, 'projects/unsorted', id, 'index.html');
@@ -2327,13 +2327,14 @@ async function questPanel(t, { states, again = states, launch, check = 'inputs',
   // A Debug Tests-only check is not on the console, so its options are what the panel passes.
   const port = String(server.address().port), options = ['eyes', 'hvideo', 'webxr-hands', 'pointer-input', 'pointer-models', 'voice-microphone'].includes(check) || seconds !== null ? { check, part, app: 'launcher', port: Number(port), out, render: null, tracking: null, step: null, seconds }
     : optionsFor([check, '--part', part, '--app', 'launcher', '--port', port, '--out', out]);
-  return { run: async io => executeCheck(await withPrepared({ ...options, id: 'quest-wait', part, platform: 'headset' }, true), { ownedOnly: true, ...io }) };
+  return { out, run: async io => executeCheck(await withPrepared({ ...options, id: 'quest-wait', part, platform: 'headset' }, true), { ownedOnly: true, ...io }) };
 }
 // What the stand-in panel answers to the Headset video probe: one clip with dummy media, decoded as far as the stand-in says; no real Quest was used.
 const VIDEO_CALLS = [];
-const VIDEO_PROBE = { attempts: [{ id: 'foreground-1080', source: 'stand-in source', answer: 'exit 0: Starting service', started: true }], untried: ['service-1080', 'service-default'], used: 'foreground-1080', confirmed: 'property', startMs: 900, recordedMs: 8000,
-  endedBy: 'stop', stopAnswer: 'exit 0: Stopping service', stopMs: 2000, focus: { before: 'com.oculus.vrshell', during: 'com.oculus.vrshell', after: 'com.oculus.vrshell' }, device: { model: 'Meta Quest 3', build: 'stand-in' }, kept: [], ambiguous: [],
-  files: [{ name: 'stand-in.mp4', bytes: 2097152, pulled: true, removed: true, clip: { bytes: 2097152, durationMs: 8000, width: 1920, height: 1080, frames: 240, fps: 30, tracks: ['video avc1'], stereo: null, playable: true, playback: 'decoded' } }] };
+let videoFailsAt = 0;
+const VIDEO_PROBE = { attempts: [{ id: 'foreground-1080', source: 'stand-in source', answer: 'exit 0: Starting service', started: true }], untried: ['service-1080', 'service-default'], used: 'foreground-1080', startMs: 900, recordedMs: 8000,
+  endedBy: 'stop', stopAnswer: 'exit 0: Stopping service', stopMs: 2000, focus: { before: 'com.oculus.vrshell', during: 'com.oculus.vrshell', after: 'com.oculus.vrshell' }, device: { model: 'Meta Quest 3', build: 'stand-in' }, recorder: '"0"', ambiguous: [],
+  files: [{ name: 'stand-in.mp4', bytes: 2097152, pulled: true, frame: 'stand-in.png', clip: { durationMs: 8000, width: 1920, height: 1080, frames: 240, fps: 30, tracks: ['video h264'], stereo: null, playback: 'decoded' } }] };
 const QUEST_OPENING = { phase: 'starting', headset: { stage: 'opening', pageLoaded: false, frameReady: false, automatic: true } };
 const QUEST_LOADED = { phase: 'running', headset: { stage: 'opening', pageLoaded: true, frameReady: false, automatic: true } };
 const QUEST_DRAWN = { phase: 'running', headset: { stage: 'immersive', pageLoaded: true, frameReady: true, automatic: true, frameDocument: 'document-1', inputs: { hands: 1, controllers: 0, tracked: 0 }, diagnostic: 'diagnostic:7:atxx:realistic:loaded:1:12' } };
@@ -2380,7 +2381,7 @@ test('a full Headset stereo photos run numbers its steps against one total and e
   assert.equal(steps.at(-1)[3].trim(), 'results');
 });
 
-test('the Headset video probe test sends each clip its own budget and label, asks the wearer once after the last clip, and logs every attempt and the prompt', async t => {
+test('the Headset video probe test sends each clip its own label, logs each clip as it ends and asks the wearer once after the last clip', async t => {
   VIDEO_CALLS.length = 0;
   const switchable = { ...QUEST_DRAWN, headset: { ...QUEST_DRAWN.headset, modeAvailable: true } };
   const panel = await questPanel(t, { launch: 'immediate', check: 'hvideo', part: 'cable', seconds: 1, states: [switchable] });
@@ -2388,14 +2389,38 @@ test('the Headset video probe test sends each clip its own budget and label, ask
   const [file] = await panel.run({ instruction: () => {}, answer: async (question, choices) => { asked.push(question); return choices.find(choice => /^no/i.test(choice)) ?? choices[0]; }, reading: () => {} });
   const log = fs.readFileSync(file, 'utf8');
   assert.deepEqual(asked, ['Did the headset show a prompt during the clips?']);
-  assert.deepEqual(VIDEO_CALLS.map(call => [call.connection, call.end, call.afterMs]), [['cable', 'stop', 8000], ['cable', 'stop', 1000], ['cable', 'stop', 8000]]);
-  assert.ok(VIDEO_CALLS.every(call => /^cable-[a-z0-9-]+$/.test(call.label) && call.label.length <= 40 && call.budgetMs >= 10_000 && call.budgetMs <= 285_000 && !('directory' in call)), JSON.stringify(VIDEO_CALLS));
+  assert.deepEqual(VIDEO_CALLS.map(call => [call.connection, call.afterMs]), [['cable', 8000], ['cable', 1000], ['cable', 8000]]);
+  assert.ok(VIDEO_CALLS.every(call => /^cable-[a-z0-9-]+$/.test(call.label) && call.label.length <= 40 && !('directory' in call) && !('budgetMs' in call) && !('end' in call)), JSON.stringify(VIDEO_CALLS));
   assert.equal(new Set(VIDEO_CALLS.map(call => call.label)).size, 3);
   assert.equal(log.match(/Tried foreground-1080: exit 0: Starting service; recording/g).length, 3);
   assert.match(log, /Source of foreground-1080: stand-in source/);
-  assert.match(log, /Prompt on the headset: No \(wearer saw: MR clip, MR short, VR clip\)/);
+  assert.match(log, /Prompt on the headset: No \(clips watched: MR clip, MR short, VR clip\)/);
   assert.match(log, /Playback: decoded/);
   assert.doesNotMatch(log, /Room in MR|one view/);
+});
+
+test('a failure after the clips, when the wearer\'s question cannot be shown, keeps every clip already logged', async t => {
+  VIDEO_CALLS.length = 0;
+  const switchable = { ...QUEST_DRAWN, headset: { ...QUEST_DRAWN.headset, modeAvailable: true } };
+  const panel = await questPanel(t, { launch: 'immediate', check: 'hvideo', part: 'cable', seconds: 1, states: [switchable] });
+  const asked = [];
+  await assert.rejects(panel.run({ instruction: () => {}, answer: async question => { asked.push(question); throw new Error('The question could not be shown.'); }, reading: () => {} }), /The question could not be shown/);
+  const log = fs.readFileSync(path.join(panel.out, fs.readdirSync(panel.out).find(name => name.endsWith('.txt'))), 'utf8');
+  assert.equal(asked.length, 1);
+  assert.equal(log.match(/Tried foreground-1080: exit 0: Starting service; recording/g).length, 3, 'each clip was written when it ended');
+  assert.match(log, /The question could not be shown/);
+});
+
+test('a clip whose call failed is named as not measured, and the wearer\'s answer covers only the clips that were recorded', async t => {
+  VIDEO_CALLS.length = 0; videoFailsAt = 2;
+  t.after(() => { videoFailsAt = 0; });
+  const switchable = { ...QUEST_DRAWN, headset: { ...QUEST_DRAWN.headset, modeAvailable: true } };
+  const panel = await questPanel(t, { launch: 'immediate', check: 'hvideo', part: 'cable', seconds: 1, states: [switchable] });
+  const [file] = await panel.run({ instruction: () => {}, answer: async (question, choices) => choices.find(choice => /^yes/i.test(choice)) ?? choices[0], reading: () => {} });
+  const log = fs.readFileSync(file, 'utf8');
+  assert.match(log, /Cable MR short:\n\s+Probe: POST .* answered 409: The link ended\./);
+  assert.match(log, /MR short: not measured/);
+  assert.match(log, /Prompt on the headset: Yes \(clips watched: MR clip, VR clip\); not observed: MR short/);
 });
 
 test('when the launch ends, the recovery question shows the panel\'s own reason, not the general one', async t => {
