@@ -11,7 +11,7 @@ import { DebugTools } from '../../debug-tools.ts';
 import { stageControllerModels } from '../../controller-models.ts';
 import { type PreparationRequest } from '../../preparations.ts';
 import { type ServiceReadiness } from '../../service-artifacts.ts';
-import { requireProjectOutput, projectPreviewRoute } from '../../project-build.ts';
+import { requireProjectOutput, projectPreviewRoute, type ProjectOutput } from '../../project-build.ts';
 import { handPolicyDocument, type XrInputs } from '../../hand-policy-document.ts';
 import { controllerMappingDocument, stampedControllerMapping, type StampedControllerMapping } from '../../controller-mapping-document.ts';
 import { type LaunchState } from '../../launch-blockers.ts';
@@ -175,7 +175,7 @@ export class RunLaunch<Precheck = unknown> {
     const h = this.ports;
     const m = await headsetStep(timing, 'launch manifest', () => h.launchDescription.launchManifest(p, settings)), projection = settings.flat ? 'orthographic' : 'perspective', { fullscreen } = settings, placement = settings.bindings.monitor ?? { kind: 'primary' };
     if (p.readOnly && mode !== 'built') throw new HttpError(409, 'Embedded working sources are not prepared');
-    const bundledOutput = await headsetStep(timing, 'resolve preview output', () => p.workingRoot && mode === 'built' ? effectiveProjectOutput(h.repo, h.workspace, p) : p.readOnly ? requireProjectOutput(h.repo, h.workspace, p) : null);
+    const bundledOutput = await headsetStep<(ProjectOutput & { entry: string }) | null>(timing, 'resolve preview output', () => p.workingRoot && mode === 'built' ? effectiveProjectOutput(h.repo, h.workspace, p) : p.readOnly ? requireProjectOutput(h.repo, h.workspace, p) : null);
     if (!p.readOnly && mode === 'dev') h.editableManifest(p);
     if (buildTargetOf(m) !== 'webxr' || (!connection && selectionOf(m).platform)) throw new HttpError(409, `${p.id} is not a standalone WebXR preview`);
     if (!h.panelUrl) throw new HttpError(500, 'the panel preview address is unavailable');

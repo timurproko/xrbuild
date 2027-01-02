@@ -4,7 +4,7 @@ import { randomUUID } from 'node:crypto';
 import { decodePng, readEyeHalves } from './eye-halves.mjs';
 import { recordingTake, takeLength as shown } from './webxr-hands-check.mjs';
 import { countedPause } from './waits.mjs';
-import { media, unanswered } from './recording-reads.mjs';
+import { media, readHandsTake, unanswered } from './recording-reads.mjs';
 
 export const HANDS_S = 5, HANDS_POLLS = 20;
 
@@ -72,20 +72,10 @@ export async function recordingsCheck(run, { step, api, sleep, move, reading = (
     let take = null;
     for (let i = 0; i < HANDS_POLLS && !take; i++) { take = (await call('GET', recorder + 'state')).entries.find(entry => entry.id === active.id) ?? null; if (!take) await sleep(500); }
     if (!take) return hands('Hands: the recording was not listed in Recordings after it stopped.', { reason: 'The recording was not listed in Recordings after it stopped.' });
-    const skeleton = await call('POST', recorder + 'skeleton', { id: take.id }).catch(error => { if (unanswered(error.status)) throw error; return { error: error.message }; });
-    const samples = Array.isArray(skeleton?.frames) ? skeleton.frames.length : null;
-    const build = skeleton?.batched?.build;
-    if (build) await call('POST', recorder + 'skeleton', { id: take.id, build, release: true }).catch(() => {});
-    const validTrack = track => {
-      const { count, entries, sizes, times, offsets, ids, joints } = track ?? {};
-      const lengths = build ? sizes : [times, offsets, ids, joints].map(array => typeof array === 'string' ? Buffer.from(array, 'base64').length : -1);
-      return Number.isSafeInteger(count) && count >= 0 && Number.isSafeInteger(entries) && entries >= 0 && lengths?.length === 4
-        && [count * 8, (count + 1) * 4, entries * 4, entries * 21 * 3 * 4].every((size, index) => lengths[index] === size);
-    };
-    const tracks = skeleton?.tracks ?? [skeleton];
-    const table = skeleton?.id === take.id && Array.isArray(tracks) && tracks.length > 0 && tracks.every(validTrack);
-    const error = skeleton?.error || (!Number.isFinite(skeleton?.durationMs) || samples === null && !table ? 'Invalid hand frames' : null);
-    results.push(error ? `Hands: stored ${shown(take.duration)}, but it could not be opened again (${error}).` : `Hands: stored ${shown(take.duration)}${take.platform ? ` on ${take.platform}` : ''}; opened again with ${samples === null ? `${skeleton.count} frames` : `${samples} preview samples`} over ${shown(skeleton.durationMs / 1000)}.`);
-    reading({ label: 'Hands recording', stored: true, opened: !error, seconds: take.duration, platform: take.platform, ...(error ? { reason: error } : samples === null ? {} : { previewSamples: samples }) });
+    const read = await readHandsTake(call, recorder, take.id);
+    if (read.unread !== undefined) throw new Error(read.unread);
+    const error = read.broken;
+    results.push(error ? `Hands: stored ${shown(take.duration)}, but it could not be opened again (${error}).` : `Hands: stored ${shown(take.duration)}${take.platform ? ` on ${take.platform}` : ''}; opened again with ${read.frames} frames over ${shown(read.durationMs / 1000)}.`);
+    reading({ label: 'Hands recording', stored: true, opened: !error, seconds: take.duration, platform: take.platform, ...(error ? { reason: error } : {}) });
   }
 }

@@ -20,6 +20,7 @@ import { headsetWaitText, launchHeadset, StartTimer } from './immersive.mjs';
 import { movable } from './next.mjs';
 import { partsFor } from './parts.mjs';
 import { watchSubsteps } from './fixtures/substeps-watch.mjs';
+import { handTable } from './fixtures/hand-table.mjs';
 import { APPEARANCE } from './observations.mjs';
 import { LIVE_STEPS } from './live.mjs';
 
@@ -706,8 +707,8 @@ test('the present check starts the app with the option off, then on, and prints 
 
 // Intent (XR2-968): a Debug Tests check takes a photo and, where the running app offers it, a Hands recording, and says what was stored and whether each opens again.
 // Intent: each result also reaches report.json as a reading saying whether it was stored and opened again, so a take that
-// does not open again reads as failed there (debug-test-outcome.test.ts); the log rounds the take's length and calls the
-// read-back samples preview samples.
+// does not open again reads as failed there (debug-test-outcome.test.ts); the log rounds the take's length and gives the
+// frames the take's frame table holds.
 // The Recorder stand-in answers as the Recorder does: it keeps the take once saved, and only its phase says it records. The
 // take's length is a Hands take's real one, 5.0633 s, and a take the Recorder cannot open answers as its closed Recorder does.
 for (const hands of ['opened', 'unopened', 'not offered']) test(`the recordings check stores a photo and ${hands === 'not offered' ? 'says the app offers no Hands recording' : `a Hands recording that ${hands === 'opened' ? 'opens' : 'does not open'} again`}, and reports each`, async t => {
@@ -741,7 +742,7 @@ for (const hands of ['opened', 'unopened', 'not offered']) test(`the recordings 
       if (url.pathname.endsWith('hand-recorder/state')) return send({ entries: recording ? [take] : [], capture: { busy: !!recording?.active, phase: recording ? (recording.active ? 'recording' : 'saved') : 'idle', take: recording ? { id: take.id } : null, targets: [{ headerId: 'h', targetEpoch: 1, eligible: offered, reason: 'This app does not read hands' }] } });
       if (url.pathname.endsWith('/capture-start')) { recording = { active: true }; return send({ phase: 'recording', take }); }
       if (url.pathname.endsWith('/capture-stop')) { recording = { active: false }; return send({}); }
-      if (url.pathname.endsWith('/skeleton')) return hands === 'opened' ? send({ id: take.id, durationMs: 5063, bones: [], frames: Array(48).fill({ t: 0, hands: [] }), poster: 0 }) : send({ error: 'Recorder is closed' }, 409);
+      if (url.pathname.endsWith('/skeleton')) return hands === 'opened' ? send(handTable(take.id, 5063, Array.from({ length: 304 }, (_, i) => i % 2 ? [21, 20] : [21]))) : send({ error: 'Recorder is closed' }, 409);
       send({ error: `no ${url.pathname}` }, 404);
     });
   });
@@ -757,9 +758,9 @@ for (const hands of ['opened', 'unopened', 'not offered']) test(`the recordings 
   assert.match(text, /Photo: 1x1 single desktop; opened again, \d+ bytes\./);
   assert.deepEqual(readings[0], { label: 'Photo', stored: true, opened: true, bytes: image.length, width: 1, height: 1, layout: 'single', platform: 'desktop' });
   if (hands === 'opened') {
-    assert.match(text, /Hands: stored 5\.1 s on desktop; opened again with 48 preview samples over 5\.1 s\./);
+    assert.match(text, /Hands: stored 5\.1 s on desktop; opened again with 304 frames over 5\.1 s\./);
     assert.ok(calls.includes('POST /api/panel-extensions/bundled%3Ahand-recorder/capture-stop'));
-    assert.deepEqual(readings[1], { label: 'Hands recording', stored: true, opened: true, seconds: 5.0633, platform: 'desktop', previewSamples: 48 });
+    assert.deepEqual(readings[1], { label: 'Hands recording', stored: true, opened: true, seconds: 5.0633, platform: 'desktop' });
   } else if (hands === 'unopened') {
     assert.match(text, /Hands: stored 5\.1 s, but it could not be opened again \(.*Recorder is closed\)\./);
     assert.deepEqual(readings[1], { label: 'Hands recording', stored: true, opened: false, seconds: 5.0633, platform: 'desktop', reason: 'POST /api/panel-extensions/bundled%3Ahand-recorder/skeleton answered 409: Recorder is closed' });
