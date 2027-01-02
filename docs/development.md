@@ -1026,8 +1026,8 @@ Tests: `node --test "test/**/*.test.ts"` in `packages/sdk`, `packages/ui-kit`, `
 `packages/control-panel` (Node runs the .ts directly; no TypeScript parameter properties, type stripping refuses
 them). The control-panel package's `pnpm test` bounds file parallelism to two workers without changing test deadlines
 or within-test competing writers; `node --test` in `tools/fetch-deps`, `tools/name-guard`, `tools/vendored`, `tools/worktree`,
-`tools/pr-automation` and `tools/public-history` (`pnpm test` runs them all); `pnpm check:names`. The `tools/pr-automation` tests validate
-generated OpenSpec changes with the shared workflow's pinned OpenSpec, read from `XRB_WORKFLOW_HOME` or `~/.workflow`.
+`tools/pr-automation` and `tools/public-history` (`pnpm test` runs them all); `pnpm check:names`. `tools/pr-automation/ci-policy.test.mjs`
+plans changes with the shared planner in `XRB_WORKFLOW_HOME`; a local run without it skips that test, a CI run fails.
 
 The [offline hand stability benchmark](hand-stability-bench.md) compares recorded raw and SDK poses, all 20 bone
 length variations, angle jumps and seeded fault recovery. It emits tables/JSON and accepts extra pure correction
