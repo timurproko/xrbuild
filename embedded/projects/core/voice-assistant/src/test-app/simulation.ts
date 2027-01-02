@@ -1,6 +1,6 @@
 import { VoiceRegistry } from '../registry.ts';
 import type { ControlAction, ControlState, VoiceControl } from '../types.ts';
-import { FIELDS, REQUIRED, SCENES, STEP_BUTTONS, STEP_SCENES, START_OVER, sceneSpec, type ControlSpec, type SceneId } from './spec.ts';
+import { FIELDS, REQUIRED, SCENES, STEP_BUTTONS, STEP_NAMES, STEP_SCENES, START_OVER, sceneSpec, stepWhy, type ControlSpec, type SceneId } from './spec.ts';
 
 const ALL = SCENES.flatMap(scene => scene.controls);
 const byId = (id: string) => ALL.find(control => control.id === id)!;
@@ -47,7 +47,7 @@ export class SimulatedApp {
 
   private stepSpec(id: string): ControlSpec {
     const step = STEP_BUTTONS.find(candidate => candidate.id === id)!;
-    return { id, kind: 'button', label: step.label, aliases: step.aliases };
+    return { id, kind: 'button', label: step.label, aliases: step.aliases, step: step.step };
   }
 
   private goto(step: number) {
@@ -65,6 +65,14 @@ export class SimulatedApp {
     for (const spec of ALL) this.values.set(spec.id, spec.initial);
     this.reached = 0;
     this.show('gift');
+  }
+
+  /** Why a step of the bar cannot be pressed, as the app's step bar says it. */
+  private why(spec: ControlSpec): string | undefined {
+    const step = STEP_BUTTONS.findIndex(candidate => candidate.id === spec.id);
+    if (step < 0 || this.enabled(spec)) return undefined;
+    if (step === stepOf(this.scene)) return `You are on ${STEP_NAMES[step]} already`;
+    return step > this.reached ? stepWhy(step, String(this.values.get('gift') ?? '')) : undefined;
   }
 
   private enabled(spec: ControlSpec): boolean {
@@ -92,7 +100,8 @@ export class SimulatedApp {
     const { id } = spec;
     return {
       id, kind: spec.kind, label: spec.label, options: spec.options, range: spec.range, aliases: spec.aliases, required: spec.required, submit: spec.submit,
-      read: (): ControlState => ({ value: this.values.get(id), enabled: this.enabled(spec), visible: true, hover: this.hover === id, ...(spec.kind === 'text' ? { focus: this.registry.focus === id } : {}) }),
+      window: spec.window, dismiss: spec.dismiss, guarded: spec.guarded, step: spec.step,
+      read: (): ControlState => ({ value: this.values.get(id), enabled: this.enabled(spec), visible: true, hover: this.hover === id, why: this.why(spec), ...(spec.kind === 'text' ? { focus: this.registry.focus === id } : {}) }),
       perform: (action: ControlAction) => {
         switch (action.type) {
           case 'set': this.values.set(id, action.value); break;

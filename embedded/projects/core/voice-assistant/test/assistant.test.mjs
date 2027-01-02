@@ -126,7 +126,11 @@ function oracle(phrase) {
   }).join('');
 }
 
-test('the 150 phrases are five languages of 30 commands, and a model that writes each expected call passes them all', async () => {
+/** Placing the order and starting over cannot be taken back, so they run only on their own words, never on the model's call. */
+const GUARDED = new Set(['activate:order-place-order', 'custom:start_over']);
+const guardedPhrase = phrase => phrase.expect.some(item => GUARDED.has(item));
+
+test('the 150 phrases are five languages of 30 commands, and a model that writes each expected call passes them all but the guarded ones', async () => {
   assert.equal(PHRASES.length, 150);
   assert.deepEqual(LANGUAGES, ['en', 'ru', 'uk', 'pl', 'de']);
   assert.deepEqual(COMMAND_KINDS.map(kind => PHRASES.filter(p => p.language === 'en' && p.kind === kind).length), [7, 6, 1, 3, 2, 2, 3, 2, 4]);
@@ -134,10 +138,11 @@ test('the 150 phrases are five languages of 30 commands, and a model that writes
   const model = { async infer({ text }) { return { output: oracle(PHRASES.find(p => p.text === text)), ms: 7 }; } };
   const failed = [];
   const results = await runReplay(model, PHRASES, { fixedPhrases: false });
-  for (const result of results) if (!result.ok) failed.push(`${result.phrase.key}: want ${result.phrase.expect} got ${result.observed}`);
+  for (const result of results) if (!result.ok && !guardedPhrase(result.phrase)) failed.push(`${result.phrase.key}: want ${result.phrase.expect} got ${result.observed}`);
   assert.deepEqual(failed, []);
+  assert.deepEqual(results.filter(result => guardedPhrase(result.phrase)).map(result => result.observed), Array(10).fill(['guarded']));
   const summary = summarize(results);
-  assert.deepEqual(LANGUAGES.map(l => percent(summary.byLanguage[l])), [100, 100, 100, 100, 100]);
+  assert.deepEqual(LANGUAGES.map(l => percent(summary.byLanguage[l])), [93, 93, 93, 93, 93]);
   assert.equal(summary.latency.meanMs, 7);
 });
 
@@ -162,7 +167,7 @@ test('the unseen phrases are 12 commands in five languages and are not in the re
   assert.equal(UNSEEN_PHRASES.length, 60);
   assert.deepEqual(UNSEEN_PHRASES.filter(p => PHRASES.some(q => q.language === p.language && q.text === p.text)), []);
   const model = { async infer({ text }) { return { output: oracle(UNSEEN_PHRASES.find(p => p.text === text)), ms: 7 }; } };
-  const failed = (await runReplay(model, UNSEEN_PHRASES, { fixedPhrases: false })).filter(r => !r.ok).map(r => `${r.phrase.key}: want ${r.phrase.expect} got ${r.observed}`);
+  const failed = (await runReplay(model, UNSEEN_PHRASES, { fixedPhrases: false })).filter(r => !r.ok && !guardedPhrase(r.phrase)).map(r => `${r.phrase.key}: want ${r.phrase.expect} got ${r.observed}`);
   assert.deepEqual(failed, []);
 });
 

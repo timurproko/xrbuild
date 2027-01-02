@@ -214,7 +214,8 @@ while models load, a loading bar with a percentage.
 #### Scenario: Results
 
 - **WHEN** a command runs, is not understood or is undone and Action feedback is on
-- **THEN** the pill shows a green chip with what ran, an amber chip with why not, or "Undone: ..." for a moment
+- **THEN** the pill shows a green chip with what ran or "Undone: ..." for a moment, or an amber chip with why not
+- **AND** the amber chip stays at least 4.5 seconds, longer for more words, up to 9 seconds
 
 #### Scenario: Language change
 
@@ -224,7 +225,7 @@ while models load, a loading bar with a percentage.
 #### Scenario: Dictation
 
 - **WHEN** a text field takes dictation
-- **THEN** the pill reads "Writing in" the field's name and "say "Done" to finish"
+- **THEN** the pill reads "Writing in" the field's name and the words for Done and Next, in the language being spoken
 
 ### Requirement: The voice pill asks what to do when unsure
 

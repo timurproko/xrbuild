@@ -82,7 +82,10 @@ test('typed commands walk the Gift Workshop through all six steps by the handler
     assert.equal(await say('no', call('press_order_cancel')), 'ran');
     assert.equal(scene(), 'review');
     assert.equal(await say('confirm', call('press_confirm_order')), 'ran');
-    assert.equal(await say('place it', call('press_order_place_order')), 'ran');
+    // A commands model guess never places the order: only its own words do (window-and-step-commands.test.mjs), or a press.
+    assert.equal(await say('place it', call('press_order_place_order')), 'declined');
+    assert.equal(scene(), 'review-dialog');
+    await state.act(async () => { assistant.registry.control('order-place-order').perform({ type: 'activate' }); });
     assert.equal(scene(), 'done');
 
     // 6 Done: the bar is locked at its end, and Start again comes once the completion has played.

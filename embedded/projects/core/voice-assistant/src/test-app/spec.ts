@@ -7,6 +7,7 @@ import type { ControlKind, ControlOption, ControlRange, VoiceAction } from '../t
 export interface ControlSpec {
   id: string; kind: ControlKind; label: string; options?: readonly ControlOption[]; range?: ControlRange;
   initial?: number | boolean | string; aliases?: readonly string[]; required?: boolean; submit?: boolean;
+  window?: string; dismiss?: boolean; guarded?: boolean; step?: number;
 }
 export interface SceneSpec { id: SceneId; title: string; controls: readonly ControlSpec[] }
 /** The six steps, and the order dialog that opens over Review. */
@@ -46,13 +47,16 @@ export const STYLES = [
 export const FIELDS = [
   { id: 'to', label: 'To', scene: 'card', placeholder: 'Who it is for', aliases: ['recipient on the card', 'кому', 'для кого', 'dla kogo', 'für wen'] },
   { id: 'from', label: 'From', scene: 'card', placeholder: 'Your name', aliases: ['sender', 'от кого', 'від кого', 'od kogo', 'von wem'] },
-  { id: 'message', label: 'Message', scene: 'card', placeholder: 'Say or type a few words', aliases: ['сообщени', 'сообщение', 'сообщения', 'повідомлен', 'повідомлення', 'текст', 'wiadomoś', 'wiadomości', 'nachricht', 'nachrichtenfeld', 'text'] },
+  { id: 'message', label: 'Message', scene: 'card', placeholder: 'Say or type a few words', aliases: ['сообщени', 'сообщение', 'сообщения', 'повідомлен', 'повідомлення', 'текст', 'wiadomoś', 'wiadomość', 'wiadomości', 'nachricht', 'nachrichtenfeld', 'text'] },
   { id: 'recipient-name', label: 'Recipient name', scene: 'delivery', placeholder: 'First and last name', aliases: ['recipient', 'name', 'получател', 'отримувач', 'odbiorc', 'empfänger'] },
   { id: 'street-address', label: 'Street address', scene: 'delivery', placeholder: 'House number and street', aliases: ['street', 'address', 'улиц', 'адрес', 'вулиц', 'ulic', 'adres', 'straße', 'adresse'] },
   { id: 'city', label: 'City', scene: 'delivery', placeholder: '', aliases: ['город', 'города', 'місто', 'міста', 'miasto', 'miasta', 'stadt', 'stadtfeld'] },
   { id: 'postal-code', label: 'Postal code', scene: 'delivery', placeholder: '', aliases: ['postcode', 'post code', 'zip', 'индекс', 'kod pocztowy', 'postleitzahl', 'plz'] },
   { id: 'country', label: 'Country', scene: 'delivery', placeholder: '', aliases: ['страна', 'країна', 'kraj', 'land'] },
 ] as const;
+/** The most gifts one order takes, by voice and by the stepper's buttons. */
+export const QUANTITY_MAX = 99;
+
 /** The fields a step must have filled before Continue moves on. */
 export const REQUIRED = new Set(['to', 'from', 'recipient-name', 'street-address', 'city', 'postal-code', 'country']);
 
@@ -93,13 +97,14 @@ export const SCENES: readonly SceneSpec[] = [
   { id: 'delivery', title: 'Delivery', controls: [...FIELDS.filter(field => field.scene === 'delivery').map(text), BACK, SUBMIT] },
   { id: 'review', title: 'Review', controls: [
     edit('gift'), edit('customize'), edit('card'), edit('delivery'),
-    { id: 'quantity', kind: 'slider', label: 'Quantity', aliases: ['how many', 'them', 'piece', 'количеств', 'штук', 'шт', 'кількість', 'ilość', 'sztuk', 'anzahl', 'stück'], initial: 1, range: { min: 1, max: 5, step: 1 } },
+    { id: 'quantity', kind: 'slider', label: 'Quantity', aliases: ['how many', 'them', 'piece', 'количеств', 'штук', 'шт', 'кількість', 'ilość', 'sztuk', 'anzahl', 'stück'], initial: 1, range: { min: 1, max: QUANTITY_MAX, step: 1, nudge: 1 } },
     BACK,
     { id: 'confirm-order', kind: 'button', label: 'Confirm order', aliases: ['confirm', 'order', 'заказ', 'замов', 'zamów', 'potwierdź', 'bestell', 'bestätig'] },
   ] },
   { id: 'review-dialog', title: 'Place the order?', controls: [
-    { id: 'order-place-order', kind: 'button', label: 'Place order', aliases: ['place it', 'place the order', 'yes place', 'оформ', 'розмісти', 'złóż', 'bestell'] },
-    { id: 'order-cancel', kind: 'button', label: 'Cancel', aliases: ['cancel', 'no thanks', 'не надо', 'отказ', 'не треба', 'відмов', 'anuluj', 'abbrechen'] },
+    { id: 'order-place-order', kind: 'button', label: 'Place order', window: 'order', guarded: true,
+      aliases: ['place it', 'place the order', 'yes place', 'confirm', 'оформ', 'подтверд', 'розмісти', 'підтверд', 'złóż', 'potwierdź', 'bestell', 'bestätig'] },
+    { id: 'order-cancel', kind: 'button', label: 'Cancel', window: 'order', dismiss: true, aliases: ['cancel', 'no thanks', 'не надо', 'отказ', 'не треба', 'відмов', 'anuluj', 'abbrechen'] },
   ] },
   { id: 'done', title: 'Done', controls: [{ id: 'start-again', kind: 'button', label: 'Start again', aliases: ['again', 'заново', 'знову', 'знов', 'jeszcze raz', 'noch einmal', 'neu starten'] }] },
 ];
@@ -108,17 +113,20 @@ export const SCENES: readonly SceneSpec[] = [
 export const GO_WORDS: readonly (readonly string[])[] = [
   ['go to gift', 'go to the gift', 'back to the gift', 'back to gift', 'change the gift', 'другой подарок', 'к подарку', 'до подарунка', 'zmień prezent', 'zurück zum geschenk', 'wróć do prezentu', 'повернись до подарунка', 'вернись к подарку'],
   ['go to customize', 'back to customize', 'customize', 'настрой', 'налашту', 'dostosuj', 'anpassen'],
-  ['go to card', 'go to the card', 'back to the card', 'back to card', 'к открытке', 'до листівки', 'do kartki', 'zur karte'],
+  ['go to card', 'go to the card', 'back to the card', 'back to card', 'к открытке', 'до листівки', 'do kartki', 'zur karte', 'открой карточку', 'открой открытку', 'відкрий листівку', 'otwórz kartkę', 'öffne die karte'],
   ['go to delivery', 'back to delivery', 'delivery', 'к доставке', 'доставк', 'dostaw', 'lieferung', 'versand'],
   ['go to review', 'back to review', 'review', 'к проверке', 'до перевірки', 'podsumowani', 'übersicht'],
 ];
 
 /** Every step's name, and the words a person says to go back to it: the step bar declares one button for each. */
-export const STEP_BUTTONS = STEP_NAMES.map((name, index) => ({ id: `steps-${name.toLowerCase()}`, label: name, aliases: GO_WORDS[index] ?? [] }));
+export const STEP_BUTTONS = STEP_NAMES.map((name, index) => ({ id: `steps-${name.toLowerCase()}`, label: name, aliases: GO_WORDS[index] ?? [], step: index + 1 }));
+
+/** Why a step not reached yet cannot be opened, as the step bar tells voice: what to do first. */
+export const stepWhy = (index: number, gift: string) => gift ? `${STEP_NAMES[index]} opens after ${STEP_NAMES[index - 1]}` : 'Choose a gift first';
 
 /** The one action no control owns. The app declares it through the registration API with `useVoiceAction`. */
-export const START_OVER: Pick<VoiceAction, 'id' | 'description' | 'aliases'> = {
-  id: 'start_over', description: 'Put every choice back to how it began and return to the first step.',
+export const START_OVER: Pick<VoiceAction, 'id' | 'description' | 'aliases' | 'guarded'> = {
+  id: 'start_over', guarded: true, description: 'Put every choice back to how it began and return to the first step.',
   aliases: ['start over', 'reset everything', 'reset all', 'сначала', 'сбрось всё', 'спочатку', 'скинь усе', 'od nowa', 'zresetuj wszystko', 'von vorn', 'setze alles'],
 };
 

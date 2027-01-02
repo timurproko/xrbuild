@@ -12,7 +12,20 @@ export interface PillChoice { label: string; primary?: boolean; run(): void }
 export interface PillView { mode: PillMode; text: string; progress?: number; field?: string; heard?: string; choices?: PillChoice[]; language: string | null }
 
 /** How long a result stays on the pill, in seconds; a question stays until it is answered. */
-export const RESULT_SECONDS = 2.6, DECLINED_SECONDS = 3.2;
+export const RESULT_SECONDS = 2.6, DECLINED_SECONDS = 4.5;
+/** A message that says what could not be done stays long enough to read: longer for more words, up to this many seconds. */
+export const DECLINED_MAX_SECONDS = 9;
+export const declinedSeconds = (text: string) => Math.min(DECLINED_MAX_SECONDS, Math.max(DECLINED_SECONDS, 2 + 0.4 * text.split(/\s+/).filter(Boolean).length));
+
+/** While a field takes dictation: where the words go and the two words that leave it, in the language being spoken. */
+const DICTATION_HINTS: Record<string, (field: string) => string> = {
+  en: field => `Writing in ${field} · say "Done" or "Next"`,
+  ru: field => `Пишу в ${field} · скажите «Готово» или «Дальше»`,
+  uk: field => `Пишу в ${field} · скажіть «Готово» або «Далі»`,
+  pl: field => `Piszę w ${field} · powiedz „Gotowe” lub „Dalej”`,
+  de: field => `Schreibe in ${field} · sag „Fertig“ oder „Weiter“`,
+};
+export const dictationHint = (field: string, language: string | null) => (DICTATION_HINTS[language ?? 'en'] ?? DICTATION_HINTS.en)(field);
 export const BLOCKED_TEXT = 'Microphone blocked · choose one in App > Audio';
 
 export interface PillInput {
@@ -53,12 +66,12 @@ export function pillView({ speech, settings, awaiting, field, resultAge, choices
     return view('clarify', result.text, { heard, choices: choices?.() });
   }
   if (speech.state === 'hearing') {
-    if (field) return view('dictating', '', { field });
+    if (field) return view('dictating', dictationHint(field, language), { field });
     return view('hearing', settings.captions === 'live' ? speech.partial : settings.captions === 'final' ? '…' : '');
   }
   if (speech.state === 'working') return view('working', settings.captions === 'final' ? speech.final : '');
   if (result && settings.feedback && result.kind !== 'clarify' && result.kind !== 'proposal') {
-    const seconds = result.kind === 'ran' || result.kind === 'undone' ? RESULT_SECONDS : DECLINED_SECONDS;
+    const seconds = result.kind === 'ran' || result.kind === 'undone' ? RESULT_SECONDS : declinedSeconds(result.text);
     if (resultAge < seconds) {
       if (result.kind === 'ran') return view('result', result.text);
       if (result.kind === 'undone') return view('undone', result.text.replace(/^Undid /, ''));
@@ -67,7 +80,7 @@ export function pillView({ speech, settings, awaiting, field, resultAge, choices
       return view('declined', result.text);
     }
   }
-  if (field) return view('dictating', '', { field });
+  if (field) return view('dictating', dictationHint(field, language), { field });
   if (speech.state === 'off') return view('paused');
   return view(speech.state === 'waiting' && settings.listening === 'push' ? 'push-idle' : 'listening');
 }

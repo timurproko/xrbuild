@@ -43,6 +43,16 @@ export class VoiceRegistry {
   setRecent(id: string | undefined): void { this.recentId = id; }
   get recent(): string | undefined { return this.recentId; }
 
+  /**
+   * The controls of the window open on screen, or `undefined` when none is: a control with a `window` that is visible and, for
+   * a dialog, open. The first window declared wins when two are open.
+   */
+  openWindow(): VoiceControl[] | undefined {
+    const shown = (control: VoiceControl) => { const state = control.read(); return state.visible && (control.kind !== 'dialog' || state.value === true); };
+    const first = this.allControls().find(control => control.window !== undefined && shown(control));
+    return first ? this.allControls().filter(control => control.window === first.window && shown(control)) : undefined;
+  }
+
   control(id: string): VoiceControl | undefined { return this.controls.get(id); }
   allControls(): VoiceControl[] { return [...this.controls.values()]; }
   action(id: string): VoiceAction | undefined { return this.actions.get(id); }
