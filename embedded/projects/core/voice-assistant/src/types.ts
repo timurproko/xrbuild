@@ -35,10 +35,14 @@ export interface VoiceControl {
   range?: ControlRange;
   /** A text control that must be filled before the app moves on. */
   required?: boolean;
+  /** A button that moves the app on: it is refused while a required text control is empty. */
+  submit?: boolean;
   read(): ControlState;
   perform(action: ControlAction): void;
   /** Shows that voice just changed this control (on) and takes it away again (off). Drawn with the kit control's own parts. */
   highlight?(on: boolean): void;
+  /** Shows (with a message) or takes away (null) the note that this control is missing. */
+  invalid?(message: string | null): void;
 }
 
 /** What `perform` is asked to do. Each applies to the kinds named in `ACTIONS_BY_KIND`. */
@@ -92,8 +96,8 @@ export type CheckedAction =
   | { kind: 'custom'; action: VoiceAction; args: Record<string, string | number>; call: RawCall }
   | { kind: 'undo'; call: RawCall };
 
-export interface Refusal { call: RawCall; reason: string; code: RefusalCode }
-export type RefusalCode = 'unknown-function' | 'unknown-control' | 'not-visible' | 'disabled' | 'wrong-kind' | 'bad-value' | 'out-of-range' | 'missing-argument' | 'unknown-option';
+export interface Refusal { call: RawCall; reason: string; code: RefusalCode; /** The required controls that are empty. */ missing?: string[] }
+export type RefusalCode = 'unknown-function' | 'unknown-control' | 'not-visible' | 'disabled' | 'wrong-kind' | 'bad-value' | 'out-of-range' | 'missing-argument' | 'unknown-option' | 'missing-required';
 
 /** Several controls fit what was said, so the person chooses. */
 export interface Ambiguity { call: RawCall; question: string; candidates: Array<{ id: string; label: string }> }

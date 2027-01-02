@@ -1,8 +1,8 @@
 import type { ControlKind, RawCall, ToolDeclaration, VoiceAction, VoiceContext } from './types.ts';
 
 /** Which kinds of control each generic function answers to. The check refuses a call to the wrong kind. */
-export const FUNCTION_KIND: Record<string, ControlKind> = {
-  press: 'button', set_value: 'slider', change_value: 'slider', choose: 'choice', switch: 'toggle', open: 'dialog', close: 'dialog', fill: 'text',
+export const FUNCTION_KIND: Record<string, ControlKind | readonly ControlKind[]> = {
+  press: 'button', set_value: 'slider', change_value: 'slider', choose: 'choice', switch: 'toggle', open: ['dialog', 'text'], close: ['dialog', 'text'], fill: 'text',
 };
 export const BUILT_IN_FUNCTIONS = [...Object.keys(FUNCTION_KIND), 'undo'];
 
@@ -63,7 +63,10 @@ export function buildTools(context: VoiceContext, actions: readonly VoiceAction[
         add(functionName('decrease', c.id), `Make the ${label} smaller or less.${note(c)}`);
         break;
       case 'dialog': add(functionName('open', c.id), `Open ${label}.${note(c)}`); add(functionName('close', c.id), `Close ${label}.${note(c)}`); break;
-      case 'text': add(functionName('fill', c.id), `Write words into ${label}.${note(c)}`, { text: { type: 'string', description: 'The words, exactly as said' } }); break;
+      case 'text':
+        add(functionName('fill', c.id), `Write words into ${label}.${note(c)}`, { text: { type: 'string', description: 'The words, exactly as said' } });
+        add(functionName('open', c.id), `Open ${label} to write in it.${note(c)}`); add(functionName('close', c.id), `Leave ${label}.${note(c)}`);
+        break;
     }
   }
   const seen = new Map<string, number>();
