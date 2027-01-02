@@ -3,11 +3,14 @@ import { SPEECH_LANGUAGES, type SpeechLanguage } from '../types.ts';
 
 /**
  * The speech engine's files. TinyASR and TinyLID are Telegram's Apache-2.0 speech recognition and language identification:
- * the WebAssembly build is the one its web demo runs; the models are its published packs. Like the commands model's runtime,
- * every file is checked against the SHA-256 of the exact release the app was built and tested with, so a changed or swapped
- * file is refused, never run. Models are never committed.
+ * the WebAssembly builds are the ones its web demo ran at one commit; the models are its published packs. Like the commands
+ * model's runtime, every file is checked against the SHA-256 of the exact release the app was built and tested with, so a
+ * changed or swapped file is refused, never run. Models are never committed.
+ *
+ * Every host address names one version: the demo's own page serves whatever was built last, so it would replace these
+ * builds without warning and the pinned digests would then refuse every download.
  */
-export const SPEECH_RUNTIME_HOST = 'https://dkaraush.github.io/tinyasr/web/';
+export const SPEECH_RUNTIME_HOST = 'https://cdn.jsdelivr.net/gh/dkaraush/tinyasr@39021c5372df3d311c9968583c60331e03ab097b/web/';
 export const SPEECH_MODEL_HOST = 'https://huggingface.co/TelegramMessenger/TinyASR/resolve/0b8ad96c026b90e3d47e20fa2b3d7b0c87a68239/';
 
 export interface SpeechFile extends RuntimeFile { /** Download size in MB, as the plan states it. */ mb: number }
