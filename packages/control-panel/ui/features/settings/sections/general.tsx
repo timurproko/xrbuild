@@ -1,5 +1,5 @@
 import { Fragment, useLayoutEffect, useRef, type ReactNode } from 'react';
-import { Alert, ColorField, Field, NumberSlider, Section, SelectField, Switch, packFields } from '../../../design-system/components/index.ts';
+import { Alert, ColorField, ColorSwatch, Field, NumberSlider, Section, SelectField, Switch, packFields } from '../../../design-system/components/index.ts';
 import { registerSection, type SectionProps } from '../registry.ts';
 import type { EnvironmentSlider, GeneralModel, RunSwitchModel } from '../../../state/types.ts';
 
@@ -19,11 +19,14 @@ export function RunSwitch({ f, sync = false }: { f: RunSwitchModel; sync?: boole
 }
 
 /** A percentage slider of MR's look: the number is the form field, the slider mirrors it. */
-function PercentField({ id, label, f }: { id: string; label: string; f: EnvironmentSlider }) {
+function PercentField({ id, label, f, hint, swatch }: { id: string; label: string; f: EnvironmentSlider; hint: string; swatch?: ReactNode }) {
+  const slider = (
+    <NumberSlider className="cursor-scale-row" label={label} name={f.name} min={f.min} max={f.max} step={f.step} defaultValue={f.value} disabled={f.disabled} required fill={false} unit="%"
+      numberProps={{ id, 'aria-labelledby': `${id}-label`, 'aria-label': undefined }} sliderProps={{ 'aria-label': `${label} slider` }} />
+  );
   return (
-    <Field as="div" label={<span id={`${id}-label`}>{label}</span>}>
-      <NumberSlider className="cursor-scale-row" label={label} name={f.name} min={f.min} max={f.max} step={f.step} defaultValue={f.value} disabled={f.disabled} required fill={false} unit="%"
-        numberProps={{ id, 'aria-labelledby': `${id}-label`, 'aria-label': undefined }} sliderProps={{ 'aria-label': `${label} slider` }} />
+    <Field as="div" label={<span id={`${id}-label`}>{label}</span>} hint={hint} hintAsWritten>
+      {swatch ? <span className="environment-tint-row">{slider}{swatch}</span> : slider}
     </Field>
   );
 }
@@ -34,9 +37,9 @@ function Environment({ f }: { f: NonNullable<GeneralModel['environment']> }) {
     <Section title="Environment" className="runtime-environment" headingClass="label">
       {f.colour ? <ColorField label="Color" name={f.colour.name} value={f.colour.value} swatchLabel={f.colour.swatchLabel} disabled={f.colour.disabled} /> : null}
       {f.mr ? <>
-        <PercentField id="settings-environment-brightness" label="Brightness" f={f.mr.brightness} />
-        <ColorField label="Tint" name={f.mr.tint.name} value={f.mr.tint.value} swatchLabel={f.mr.tint.swatchLabel} disabled={f.mr.tint.disabled} />
-        <PercentField id="settings-environment-tint-strength" label="Strength" f={f.mr.strength} />
+        <PercentField id="settings-environment-brightness" label="Brightness" f={f.mr.brightness} hint="100% is the room as it is. Lower only in Meta Quest Browser." />
+        <PercentField id="settings-environment-tint-strength" label="Tint" f={f.mr.strength} hint="At 100% the room is hidden behind the colour, as in VR."
+          swatch={<ColorSwatch name={f.mr.tint.name} value={f.mr.tint.value} label={f.mr.tint.swatchLabel} disabled={f.mr.tint.disabled} />} />
       </> : null}
       <span role="status" className="runtime-environment-status">{f.status}</span>
       {f.warning ? <Alert role="status">{f.warning}</Alert> : null}
@@ -51,7 +54,7 @@ function Environment({ f }: { f: NonNullable<GeneralModel['environment']> }) {
 function General({ model, epoch }: SectionProps) {
   const { dropdowns, switches, modeWarning, environment } = model.general!;
   // Environment belongs to Output: they share a cell, so Input stays beside them and follows them when the columns stack.
-  // The group stays when MR hides Environment, so the focused Output keeps its node.
+  // The group stays when no Environment is shown, so the focused Output keeps its node.
   const grouped = (name: string, node: ReactNode) => name === 'headsetMode'
     ? <div key={`${model.scope}:output-group`} className="runtime-output-group">{node}{environment ? <Environment f={environment} /> : null}</div> : node;
   return (

@@ -21,7 +21,9 @@ change how the room looks behind the app.
 
 ### Modified Capabilities
 
-- `app-runtime`: The MR look is drawn as one premultiplied clear.
+- `app-runtime`: The MR look is drawn as one premultiplied clear; the HDR measurement text names VR Color-only controls.
+- `control-panel`: Environment shows Brightness and Tint for MR and changes them live.
+- `platform-targets`: The saved MR look is a Headset-only portable value stamped for MR.
 - `debug-module`: A Headset test measures the MR look.
 
 ## Impact

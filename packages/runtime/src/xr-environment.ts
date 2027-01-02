@@ -152,12 +152,13 @@ export class XrEnvironment {
     this.show();
   }
 
-  /** Only the newest draw, if it is of this session and inside its own deadline, is painted; older draws stay only to be settled, and anything else is the last confirmed color. */
+  /** A confirmed request becomes what is known: its Color and its MR look each replace the earlier one. */
   private accept(request: { color?: string; mr?: MrLook }): void {
     if (request.color !== undefined) this.known = request.color;
     if (request.mr !== undefined) this.knownMr = request.mr;
   }
 
+  /** Only the newest draw, if it is of this session and inside its own deadline, is painted; older draws stay only to be settled, and anything else is the last confirmed color or MR look. */
   private show(): void {
     const newest = this.awaiting.at(-1);
     const live = this.inSession && newest && newest.session === this.started && performance.now() <= newest.until;

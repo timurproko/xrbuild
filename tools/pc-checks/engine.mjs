@@ -532,11 +532,23 @@ export class AppRun {
   }
 
   /** The saved MR Environment of the test copy's Headset Run values (Brightness, Tint Strength), or none when `environment` is null. */
+  async headsetView() {
+    const view = await api(this.port, 'GET', `/api/projects/${this.id}/portable-run`);
+    return view.platform === 'headset' ? view : this.runOnDesktop(view, 'headset');
+  }
+
+  async writeHeadsetGeneral(general) {
+    const view = await this.headsetView();
+    await api(this.port, 'PUT', `/api/projects/${this.id}/portable-run`, { action: 'write', platform: 'headset', revision: view.workingRevision, values: { ...view.values, general } });
+  }
+
+  async headsetGeneral() { return { ...((await this.headsetView()).values.general ?? {}) }; }
+
+  async restoreHeadsetGeneral(general) { await this.writeHeadsetGeneral(general); }
+
   async setHeadsetEnvironment(environment) {
-    let view = await api(this.port, 'GET', `/api/projects/${this.id}/portable-run`);
-    if (view.platform !== 'headset') view = await this.runOnDesktop(view, 'headset');
-    const { environment: _was, ...general } = view.values.general ?? {};
-    await api(this.port, 'PUT', `/api/projects/${this.id}/portable-run`, { action: 'write', platform: 'headset', revision: view.workingRevision, values: { ...view.values, general: { ...general, mode: 'mr', ...(environment ? { environment } : {}) } } });
+    const { environment: _was, ...general } = await this.headsetGeneral();
+    await this.writeHeadsetGeneral({ ...general, mode: 'mr', ...(environment ? { environment } : {}) });
   }
 
   /** `profiler`: a GpuProfiler (gpu-profiler.mjs) traced once per Foveation step, after its readback and before its hold. */

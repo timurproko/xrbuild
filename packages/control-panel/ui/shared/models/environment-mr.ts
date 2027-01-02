@@ -5,6 +5,9 @@ export const MR_DEFAULTS: Readonly<MrValues> = Object.freeze({ brightness: 100, 
 export const MR_PERCENT = Object.freeze({ min: 0, max: 100, step: 1 });
 /** The form fields of the Environment section that set one MR value each. */
 export const MR_FIELDS = Object.freeze({ environmentBrightness: 'brightness', environmentTint: 'tint', environmentTintStrength: 'strength' } as const);
+/** Picking a Tint colour at Strength 0% would show nothing, so the pick raises Strength to this. */
+export const MR_TINT_PICK_STRENGTH = 25;
+export const pickTint = (values: MrValues, tint: string): MrValues => ({ ...values, tint, strength: values.strength === 0 ? MR_TINT_PICK_STRENGTH : values.strength });
 type StoredMr = { brightness?: number; tint?: string; tintStrength?: number };
 
 /** The saved `headset.environment` over the defaults. */

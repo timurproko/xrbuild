@@ -249,7 +249,7 @@ export class SettingsService {
         const intent = state.nativeOutput ? saved : (headset.mode as { mode?: string } | undefined)?.mode ?? (held.mode?.document === state.frameDocument ? held.mode?.mode : held.confirmedMode?.document === state.frameDocument ? held.confirmedMode?.mode : saved);
         // A native VR session owns the frame: a Mode request from the switchable session before it no longer changes anything.
         if (pending && !state.nativeOutput) throw new HttpError(409, 'Output is changing; Environment was not applied');
-        if (intent === 'mr' && asked.mr === undefined) throw new HttpError(409, 'Environment is hidden while Output is MR; it was not applied');
+        if (intent === 'mr' && asked.mr === undefined) throw new HttpError(409, 'A Color shows only while Output is VR; it was not applied');
         if (intent !== 'mr' && asked.color === undefined) throw new HttpError(409, 'The MR look shows only while Output is MR; it was not applied');
         if (held.environment?.document === asked.document && (asked.sent as number) < (held.environment.sent ?? 0)) throw new HttpError(409, 'A newer Environment choice is already held');
       }

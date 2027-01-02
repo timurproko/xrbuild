@@ -32,7 +32,7 @@ export interface HeadsetInputs {
   live: boolean;
   /** what the session shows behind the app; absent on a page the panel did not stamp, which keeps the app's own `xr.mode` */
   mode?: 'vr' | 'mr';
-  /** the Color VR shows behind the app; absent keeps the app's own background */
+  /** the Color VR shows or the look MR shows over the room; absent keeps the app's own background */
   environment?: EnvironmentChoice | HdrEnvironmentChoice;
 }
 /**

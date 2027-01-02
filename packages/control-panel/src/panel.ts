@@ -2276,9 +2276,11 @@ export class Panel {
     if (environmentSeen) {
       const environmentProject = this.previewProjection?.projectId, current = environmentProject ? this.runtimeSettings(environmentProject)?.headset : undefined;
       const state = this.runner.state(), frame = state.phase === 'running' ? state.headset?.frameDocument : undefined;
+      // The other part of an earlier receipt is kept only when it was confirmed on this same page.
+      const earlier = (before: NonNullable<typeof current>['confirmedEnvironment'], now: NonNullable<NonNullable<typeof current>['environment']>) => before?.document !== now.document ? {} : { ...(now.color === undefined && before.color !== undefined ? { color: before.color } : {}), ...(now.mr === undefined && before.mr ? { mr: before.mr } : {}) };
       // A report the host already counted (its answer was lost and the page retried) keeps that answer.
       if (environmentProject && frame && current?.confirmedEnvironment?.requestId === environmentSeen[1] && current.confirmedEnvironment.document === frame) return result;
-      if (environmentProject && current?.environment && frame && current.environment.document === frame && current.environment.requestId === environmentSeen[1] && this.environmentLive(environmentProject, current.environment)) { this.setRuntimeSettings(environmentProject, { headset: { ...current, confirmedEnvironment: { ...current.environment, ...(current.environment.color === undefined && current.confirmedEnvironment?.color !== undefined ? { color: current.confirmedEnvironment.color } : {}), ...(current.environment.mr === undefined && current.confirmedEnvironment?.mr ? { mr: current.confirmedEnvironment.mr } : {}) } } }); return result; }
+      if (environmentProject && current?.environment && frame && current.environment.document === frame && current.environment.requestId === environmentSeen[1] && this.environmentLive(environmentProject, current.environment)) { this.setRuntimeSettings(environmentProject, { headset: { ...current, confirmedEnvironment: { ...current.environment, ...earlier(current.confirmedEnvironment, current.environment) } } }); return result; }
       // The page learns from the report itself that this draw did not count (205), so it need not wait for a poll; it does not end the run.
       return 205;
     }

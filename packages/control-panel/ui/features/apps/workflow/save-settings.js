@@ -17,7 +17,7 @@ import { rebasePublicationSettings } from './platform-package.js';
 import { POINTER_FIELDS, POINTER_DOT_SCALE, controllerStored, dotModePatch } from '../../../shared/models/headset-pointer.ts';
 import { withPointerSave } from '../run-params/run-edit.js';
 import { changeLiveEnvironment, liveEnvironmentView, liveMrValues } from '../detail/live-environment.ts';
-import { MR_FIELDS, MR_PERCENT, savedMr, withMr } from '../../../shared/models/environment-mr.ts';
+import { MR_FIELDS, MR_PERCENT, pickTint, savedMr, withMr } from '../../../shared/models/environment-mr.ts';
 import { platformFlow } from '../detail.js';
 
 function queueAppManifest(p, before, after, { redraw = true, rollbackOnError = true } = {}) {
@@ -96,7 +96,8 @@ function saveMrChoice(p, form, name) {
   if (saved[key] === value) return;
   return withPointerSave(p.id, name, () => saveRunChoice(p.id, () => shownSettings(p.id).edit(p.id, ({ values }) => {
     const environment = savedEnvironment(manifestEnvironment, values);
-    return runGroupValues(values, 'general', { environment: withMr(environment, { ...savedMr(environment), [key]: value }) });
+    const look = savedMr(environment);
+    return runGroupValues(values, 'general', { environment: withMr(environment, key === 'tint' ? pickTint(look, value) : { ...look, [key]: value }) });
   }), { name, pointer: true }));
 }
 

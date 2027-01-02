@@ -55,5 +55,9 @@ test("a Headset app's Environment is a color; a View type or preset a test build
   assert.equal(errors({ color: 'blue' }).length, 1);
   assert.deepEqual(parsePortableRunValues('headset', { general: { environment: { view: 'hdr', preset: 'studio', color: '#336699' } } }), { general: { environment: { color: '#336699' } } });
   assert.equal(handPolicyDocument('<p/>', 'off', undefined, false, true, { hands: false, controllers: true, handRay: false, controllerModels: 'off', mode: 'vr', environment: { color: '#336699' } }).includes('"environment":{"color":"#336699"}'), true);
-  assert.equal(handPolicyDocument('<p/>', 'off', undefined, false, true, { hands: false, controllers: true, handRay: false, controllerModels: 'off', mode: 'mr', environment: { color: '#336699' } }).includes('environment'), false, 'a fixed MR delivery is never stamped');
+  assert.equal(handPolicyDocument('<p/>', 'off', undefined, false, true, { hands: false, controllers: true, handRay: false, controllerModels: 'off', mode: 'mr', environment: { color: '#336699' } }).includes('environment'), false, 'a fixed MR delivery stamps no Color');
+  // Build and Publish stamp the saved MR look for a fixed MR delivery and leave it out of a fixed VR one.
+  const fixed = (mode: 'vr' | 'mr') => handPolicyDocument('<p/>', 'off', undefined, false, true, { hands: false, controllers: true, handRay: false, controllerModels: 'off', mode, environment: { color: '#336699', brightness: 50, tintStrength: 25 } as never });
+  assert.equal(fixed('mr').includes('"environment":{"mr":{"brightness":50,"tint":"#ff9a4a","strength":25}}'), true, 'a fixed MR delivery stamps the look alone');
+  assert.equal(fixed('vr').includes('"environment":{"color":"#336699"}') && !fixed('vr').includes('"mr"'), true, 'a fixed VR delivery stamps the Color alone');
 });

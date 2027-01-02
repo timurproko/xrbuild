@@ -78,7 +78,7 @@ test('the live Environment: bound to its Output, session and lifetime; refused f
     // Output MR confirmed: exactly the MR refusal, with the confirmed color kept.
     panel.setRuntimeSettings('launcher', { headset: { ...held(), confirmedMode: { requestId: id(8), document, mode: 'mr' } } });
     const mr = await put(await ask(9, '#ff00ff'));
-    assert.equal(mr.status, 409); assert.equal(mr.json.error, 'Environment is hidden while Output is MR; it was not applied');
+    assert.equal(mr.status, 409); assert.equal(mr.json.error, 'A Color shows only while Output is VR; it was not applied');
     assert.equal(held().confirmedEnvironment.color, '#aabbcc');
     assert.equal((await f.get('launcher')).manifest.headset, undefined, 'nothing is saved');
     for (const bad of [{ ...look, brightness: 101 }, { ...look, tint: 'red' }, { ...look, strength: -1 }, { brightness: 10 }, {}, { ...look, extra: 1 }]) assert.equal((await put(await askLook(31, bad))).status, 400, JSON.stringify(bad));
@@ -95,5 +95,15 @@ test('the live Environment: bound to its Output, session and lifetime; refused f
     panel.runner.s = { ...panel.runner.s, headset: { frameReady: true, frameDocument: document, modeAvailable: false, modeUnavailableReason: 'recovery', environmentSession: panel.runner.s.headset.environmentSession, environmentPage: page } };
     panel.setRuntimeSettings('launcher', { headset: { ...held(), confirmedMode: undefined } });
     assert.equal((await put(await ask(12, '#0a0b0c'))).status, 200, 'a native session owns the frame; the ended Mode request no longer blocks it');
+
+    // The page reloaded within this Run: the earlier page's confirmed Color is not carried to the new page's receipt.
+    const reloaded = '22222222-2222-4222-8222-222222222222';
+    panel.runner.s = { ...panel.runner.s, headset: { ...panel.runner.s.headset, frameDocument: reloaded } };
+    panel.runner.s = { ...panel.runner.s, headset: { frameReady: true, frameDocument: reloaded, environmentSession: panel.runner.s.headset.environmentSession, environmentPage: page } };
+    panel.setRuntimeSettings('launcher', { headset: { ...held(), mode: undefined, confirmedMode: { requestId: id(13), document: reloaded, mode: 'mr' } } });
+    const again = await put({ environment: { requestId: id(33), document: reloaded, sent: Date.now() + 33, output: await output(), mr: look } });
+    assert.equal(again.status, 200, again.json.error);
+    assert.equal(receipt(33), 204);
+    assert.deepEqual([held().confirmedEnvironment.mr, held().confirmedEnvironment.color], [look, undefined], 'the new page starts from its own receipt');
   } finally { panel.previewProjection = null; panel.headsetStartup = undefined; panel.runner.s = idle; }
 });

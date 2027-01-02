@@ -107,7 +107,7 @@ Live Pointer and Input is two tests, both from **Debug → Test** only, because 
 
 ### Compare VR Environment Color and HDR
 
-In **Debug → Tests**, choose **VR Environment: Color and HDR** and an app. Build both matched packages under Prerequisites before Play. The check measures Color and HDR through private headset test launches off-head and asks for a brief visual check of HDR. Results report the package sizes, launch-to-first-observed-frame, HDR load time and frame times, or say missing when a reading was not obtained. The headset timings are from the test launch, not an installed package. Ordinary Environment controls remain Color-only.
+In **Debug → Tests**, choose **VR Environment: Color and HDR** and an app. Build both matched packages under Prerequisites before Play. The check measures Color and HDR through private headset test launches off-head and asks for a brief visual check of HDR. Results report the package sizes, launch-to-first-observed-frame, HDR load time and frame times, or say missing when a reading was not obtained. The headset timings are from the test launch, not an installed package. Ordinary Environment controls stay as they are: a Color for VR, Brightness and Tint for MR.
 
 ### Compare the MR Environment look on the Quest
 

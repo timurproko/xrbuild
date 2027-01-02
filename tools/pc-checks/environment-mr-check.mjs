@@ -29,6 +29,9 @@ export async function environmentMrCheck(run, options, { step, begin, withRelaun
   const rows = [], missing = [], faults = [];
   const quest = profiler ? String(await profiler.run(['getprop', 'ro.product.model'], 10000).catch(() => '')).trim() || null : null;
   if (!profiler) missing.push('GPU time was not read: no GPU profiler over the cable.');
+  // The test copy is reused: what its Headset Run values held before is put back, also after Stop or an error.
+  const kept = await run.headsetGeneral();
+  try {
   if (begin(options, 'compare')) for (const variant of variants) {
     signal?.throwIfAborted();
     step(`MR Environment: ${variant.label}`);
@@ -63,7 +66,7 @@ export async function environmentMrCheck(run, options, { step, begin, withRelaun
     if (variant.id === 'look' && !look) missing.push('Look check missing.');
     if (row.movedOn || signal?.aborted) break;
   }
-  await run.setHeadsetEnvironment(null);
+  } finally { await run.restoreHeadsetGeneral(kept); }
   if (rows.length < variants.length) missing.push('Both variants were not measured.');
   const off = gpuP95(rows.find(row => row.id === 'off')), look = gpuP95(rows.find(row => row.id === 'look'));
   if (Number.isFinite(off) && Number.isFinite(look) && look - off > GPU_BAR_MS) faults.push(`The look costs ${(look - off).toFixed(2)} ms more p95 GPU time, over the bar of ${GPU_BAR_MS} ms.`);

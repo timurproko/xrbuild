@@ -2,7 +2,7 @@ import { state, projectUrl } from '../core.js';
 import { api } from '../api.js';
 import { redrawSettingsCard } from '../run-params/settings-card.js';
 import { liveModeView } from './live-mode.ts';
-import type { MrValues } from '../../../shared/models/environment-mr.ts';
+import { pickTint, type MrValues } from '../../../shared/models/environment-mr.ts';
 
 type EnvironmentRequest = { requestId: string; document: string; color?: string; mr?: MrValues; sent?: number };
 /** What one live change asks for: a Color (VR), an MR look, or both. */
@@ -233,5 +233,6 @@ export function liveColorDrag(p: { id: string }, change: (color: string) => stri
 /** The MR values a live change starts from: the saved ones, then what the headset confirmed, then the change still in flight, then the edit itself. */
 export function liveMrValues(p: { id: string }, saved: MrValues, patch: Partial<MrValues>): MrValues {
   const view = liveEnvironmentView(p);
-  return { ...saved, ...(view?.confirmedMr ?? {}), ...(view?.pendingMr ?? {}), ...patch };
+  const base = { ...saved, ...(view?.confirmedMr ?? {}), ...(view?.pendingMr ?? {}) };
+  return patch.tint !== undefined && patch.strength === undefined ? { ...pickTint(base, patch.tint), ...patch } : { ...base, ...patch };
 }

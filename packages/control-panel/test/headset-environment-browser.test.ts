@@ -14,7 +14,7 @@ import { HEADSET_DECLARATION } from './fixtures/headset-run-declaration.ts';
 const headsetPackager = { name: 'headset', label: 'Headset', target: 'webxr', needs: { built: true }, identityFields: [], validate: () => [], build: async () => { throw Error('No builds in UI fixture'); } };
 
 // The real Display form of a Headset app: the Environment Color swatch sits under Output only in VR at laptop and narrow width,
-// opens the shared picker from the keyboard, saves each edit as the portable Headset value, and MR hides it without discarding it.
+// opens the shared picker from the keyboard, saves each edit as the portable Headset value, and MR offers Brightness and Tint in its place without discarding the Color.
 test('Display shows the Environment Color under VR Output, saves each edit and keeps it across MR', { skip: !process.env.XRB_TEST_BROWSER, timeout: BROWSER_STARTUP_MS + 90000 }, async t => {
   const f = await componentSettingsFixture(t);
   f.server.panel.packagers = { found: [{ dir: f.core, packager: headsetPackager as any, run: HEADSET_DECLARATION }], problems: [] };
@@ -126,6 +126,16 @@ test('Display shows the Environment Color under VR Output, saves each edit and k
     await type('environmentTintStrength', '0');
     await untilSaved({ color: '#336699' });
     assert.deepEqual((await admitted()).environment, { color: '#336699' }, 'values at their defaults are not admitted');
+    await type('environmentTint', '#445566');
+    await untilSaved({ color: '#336699', tint: '#445566', tintStrength: 25 });
+    await type('environmentTintStrength', '0');
+    await untilSaved({ color: '#336699', tint: '#445566' });
+    await until(`!${field('environmentTint')}.disabled`);
+    await type('environmentTint', '#ff9a4a');
+    await untilSaved({ color: '#336699', tintStrength: 25 });
+    await until(`!${field('environmentTintStrength')}.disabled`);
+    await type('environmentTintStrength', '0');
+    await untilSaved({ color: '#336699' });
     await choose('headsetMode', 'VR');
     await until(`!!${field('environmentColor')}`);
     assert.equal(await evaluate(`${field('environmentColor')}.value`), '#336699', 'VR brings the Color back');
@@ -136,7 +146,7 @@ test('Display shows the Environment Color under VR Output, saves each edit and k
     await evaluate(`document.querySelector('button.proj[data-id="launcher"]').click()`);
     await until(`${field('environmentColor')}?.value === '#336699'`);
 
-    // Build shows the same Environment group, the same way at both widths, and MR hides it there too.
+    // Build shows the same Environment group, the same way at both widths, and MR shows Brightness and Tint there too.
     await evaluate(`localStorage.setItem('panel.surface', 'build')`);
     await navigate(f.server.url, `!!document.querySelector('button.proj[data-id="launcher"]')`);
     await evaluate(`document.querySelector('button.proj[data-id="launcher"]').click()`);

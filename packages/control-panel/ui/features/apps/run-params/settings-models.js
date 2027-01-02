@@ -272,13 +272,14 @@ export function environmentModel(p, rp, output) {
   if (live?.mrFallback || (live?.native && (output === 'mr' || rp.manifest?.headset?.mode === 'mr'))) return null;
   const waiting = !!live && (live.waiting || !live.ready);
   if (output === 'mr') {
-    const saved = savedMr(rp.manifest?.headset?.environment), shown = { ...saved, ...(live?.confirmedMr ?? {}), ...(live?.pendingMr ?? {}) };
-    const off = name => waiting || (!!live && !live.eligible) || pointerFieldSaving(p.id, name);
+    const saved = savedMr(rp.manifest?.headset?.environment), confirmed = { ...saved, ...(live?.confirmedMr ?? {}) }, shown = { ...confirmed, ...(live?.pendingMr ?? {}) };
+    // Only a control whose value waits for the headset is disabled; the others stay usable and a newer edit replaces the request.
+    const off = (key, name) => (!!live?.pendingMr && live.pendingMr[key] !== confirmed[key]) || (!!live && (!live.ready || !live.eligible)) || pointerFieldSaving(p.id, name);
     return {
       mr: {
-        brightness: { name: 'environmentBrightness', value: shown.brightness, ...MR_PERCENT, disabled: off('environmentBrightness') },
-        tint: { name: 'environmentTint', swatchLabel: 'Choose tint color', value: shown.tint, disabled: off('environmentTint') },
-        strength: { name: 'environmentTintStrength', value: shown.strength, ...MR_PERCENT, disabled: off('environmentTintStrength') },
+        brightness: { name: 'environmentBrightness', value: shown.brightness, ...MR_PERCENT, disabled: off('brightness', 'environmentBrightness') },
+        tint: { name: 'environmentTint', swatchLabel: 'Choose tint color', value: shown.tint, disabled: off('tint', 'environmentTint') },
+        strength: { name: 'environmentTintStrength', value: shown.strength, ...MR_PERCENT, disabled: off('strength', 'environmentTintStrength') },
       },
       status: waiting ? 'Refreshing' : '', warning: live?.warning ?? null,
     };

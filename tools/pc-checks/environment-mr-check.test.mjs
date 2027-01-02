@@ -21,23 +21,28 @@ test('the log names the Quest, both GPU readings and the cost against the bar', 
   assert.match(environmentMrResults([], null).join('\n'), /GPU time p95 missing/);
 });
 
-const drive = async ({ gpu, look = 'Yes', profiler = true }) => {
+const drive = async ({ gpu, look = 'Yes', profiler = true, fail = false }) => {
   const actions = [], state = { projectId: 'copy', startedMs: 4, phase: 'running', headset: { frameReady: true, frameDocument: 'doc', environmentSession: 1 } };
   let variant = null;
   const run = { project: { id: 'copy' }, startedMs: 4, wear: { begin() { actions.push('wear'); }, end() { actions.push('remove'); } }, state: async () => state,
+    async headsetGeneral() { actions.push('read'); return { mode: 'vr' }; }, async restoreHeadsetGeneral(general) { actions.push(`restore ${general.mode}`); },
     async setHeadsetEnvironment(environment) { variant = environment ? 'look' : 'off'; actions.push(environment ? JSON.stringify(environment) : 'none'); },
     async runHeadsetLane(_lane, _seconds, _step, opts) { assert.equal(opts.offHead, true); assert.deepEqual(opts.targets, []); await opts.during('mr', 'MR (at start)', { moved: () => false }); return { drawn: true, stillRunning: true }; } };
   const readings = { off: [...gpu.off], look: [...gpu.look] };
   const tracer = { async trace() { const next = readings[variant].shift(); return next === undefined ? null : { surface: { ms: next } }; }, run: async () => 'Quest 3\n' };
   return { actions, result: await environmentMrCheck(run, { prepared: {} }, { step() {}, begin: () => true, withRelaunch: (_run, action) => action(), answer: true, profiler: profiler ? tracer : null,
-    sample: async () => { actions.push(`sample ${variant}`); await new Promise(resolve => setTimeout(resolve, 20)); return { frames: histogram() }; }, ask: async () => { actions.push('ask'); return look; } }) };
+    sample: async () => { if (fail) throw new Error('Stopped'); actions.push(`sample ${variant}`); await new Promise(resolve => setTimeout(resolve, 20)); return { frames: histogram() }; }, ask: async () => { actions.push('ask'); return look; } }) };
 };
 
 test('both variants are sampled off-head, the look is asked last, and the values are put back', async () => {
   const { actions, result } = await drive({ gpu: { off: [4, 4, 4, 4, 4, 4], look: [4.1, 4.1, 4.1, 4.1, 4.1, 4.1] } });
-  assert.deepEqual(actions, ['none', 'sample off', JSON.stringify(LOOK), 'sample look', 'wear', 'ask', 'remove', 'none']);
+  assert.deepEqual(actions, ['read', 'none', 'sample off', JSON.stringify(LOOK), 'sample look', 'wear', 'ask', 'remove', 'restore vr']);
   assert.deepEqual(result.faults, []); assert.deepEqual(result.missing, []);
   assert.match(result.results.join('\n'), /on Quest 3/);
+});
+
+test('a session error still puts the copy\'s own Environment back', async () => {
+  await assert.rejects(drive({ gpu: { off: [], look: [] }, fail: true }), /Stopped/);
 });
 
 test('more than 0.2 ms extra p95 GPU time, a "No" look and a missing profiler are reported, never passed', async () => {
