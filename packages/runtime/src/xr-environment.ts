@@ -60,6 +60,7 @@ export class XrEnvironment {
   private panorama: Texture | undefined;
   private readyPanorama: Texture | undefined;
   private panoramaGeneration = 0;
+  private loadDuration: number | undefined;
   private panoramaHidden = false;
   private readonly loadPanorama: (url: string) => Promise<Texture>;
 
@@ -72,20 +73,27 @@ export class XrEnvironment {
       const generation = ++this.panoramaGeneration;
       const file = ENVIRONMENT_PRESETS.find(preset => preset.id === choice.preset)!.file;
       const base = typeof document === 'undefined' ? 'http://localhost/' : document.baseURI;
+      const started = performance.now();
       void this.loadPanorama(new URL(`${ENVIRONMENT_FOLDER}/${file}`, base).href).then(texture => {
         if (generation !== this.panoramaGeneration) { texture.dispose(); return; }
         this.readyPanorama = texture;
+        this.loadDuration = Math.max(0, Math.round(performance.now() - started));
       }, () => {});
     }
   }
   get shown(): string | undefined { return this.color; }
   get shownPanorama(): Texture | undefined { return this.panoramaHidden ? undefined : this.panorama; }
+  takeLoadDuration(): number | undefined {
+    if (!this.shownPanorama) return undefined;
+    const duration = this.loadDuration; this.loadDuration = undefined; return duration;
+  }
 
   dispose(): void {
     this.panoramaGeneration++;
     this.panorama?.dispose();
     if (this.readyPanorama !== this.panorama) this.readyPanorama?.dispose();
     this.panorama = this.readyPanorama = undefined;
+    this.loadDuration = undefined;
   }
 
   /** The session the host is counting has begun here (after this page reported it). */

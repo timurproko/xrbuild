@@ -135,15 +135,16 @@ export const devHead = file => ({
   transformIndexHtml: { order: 'pre', handler: html => /<head(?:\s[^>]*)?>/i.test(html) ? html.replace(/<head(?:\s[^>]*)?>/i, tag => tag + readFileSync(file, 'utf8')) : readFileSync(file, 'utf8') + html },
 });
 
-export const devControllerAssets = folder => ({
+export const devControllerAssets = (folder, environment) => ({
   name: 'xrb-controller-assets', apply: 'serve',
   configureServer(server) {
     const base = server.config.base.startsWith('/') ? server.config.base : '/';
-    const prefix = `${base.endsWith('/') ? base : base + '/'}xr-controllers/`;
-    const root = path.join(folder, 'xr-controllers');
+    const route = base.endsWith('/') ? base : base + '/';
     server.middlewares.use((req, res, next) => {
       const pathname = (req.url || '').split('?')[0];
-      if (!pathname.startsWith(prefix)) return next();
+      const kind = pathname.startsWith(`${route}xr-controllers/`) && folder ? 'xr-controllers' : pathname.startsWith(`${route}xr-environments/`) && environment ? 'xr-environments' : null;
+      if (!kind) return next();
+      const prefix = `${route}${kind}/`, root = path.join(kind === 'xr-controllers' ? folder : environment, kind);
       if (req.method !== 'GET' && req.method !== 'HEAD') { res.statusCode = 405; return res.end(); }
       let relative;
       try { relative = decodeURIComponent(pathname.slice(prefix.length)); } catch { res.statusCode = 400; return res.end(); }
@@ -165,7 +166,7 @@ export default async function (env, loader = 'bundle') {
   const dir = process.cwd();
   const vite = createRequire(path.join(dir, 'package.json'))('vite');
   const app = await vite.loadConfigFromFile(env, undefined, dir, undefined, undefined, loader);
-  const links = JSON.parse(process.env.XRB_DEV_LINKS || '[]'), head = process.env.XRB_DEV_HEAD, assets = process.env.XRB_CONTROLLER_ASSETS;
+  const links = JSON.parse(process.env.XRB_DEV_LINKS || '[]'), head = process.env.XRB_DEV_HEAD, assets = process.env.XRB_CONTROLLER_ASSETS, environment = process.env.XRB_ENVIRONMENT_ASSETS;
   const live = links.length ? liveCoreConfig(dir, links, app?.dependencies ?? [], process.env.XRB_HEADSET_DEV_BUNDLE === '1') : {};
-  return vite.mergeConfig(vite.mergeConfig(app?.config ?? {}, live), { plugins: [...(head ? [devHead(head)] : []), ...(assets ? [devControllerAssets(assets)] : [])] });
+  return vite.mergeConfig(vite.mergeConfig(app?.config ?? {}, live), { plugins: [...(head ? [devHead(head)] : []), ...(assets || environment ? [devControllerAssets(assets, environment)] : [])] });
 }
