@@ -26,8 +26,8 @@ The maintainer integration decision accepts these scenarios:
     "Clearly spoken English with English turned off runs nothing and is answered \"not understood\" in the person's language, with no language named.",
     "A sentence keeps the language of the sentences before it unless the whole sentence is clearly another."
   ],
-  "archiveDigest": "d4eff9932a093e3884e3f32f887408202a599fa3b2ec78dc53c4eeda8cbb0114",
-  "specDigest": "377f83d888ace13fdde47b686d8cdac854c16fec3c06d1d98e153d6dcfcd3ba5",
+  "archiveDigest": "1717ec9bae391b7e28364c15c0441570f7b0d04f447c34b4924bc8743bedcff8",
+  "specDigest": "00352690bf2517a34d3f55cb70edc72de05ec3a18e5d10a94e68906149b68306",
   "tasksDigest": "fe0c3c14d01657b263c007cf7b1f148e3ee53e45708a3a2ec2a1828520b5a4b4",
   "evidenceDigest": "4f53cda18c2baa0c0354bb5f9a3ecbe5ed12ab4d8e11ba873c2f11161202b945",
   "knownGaps": []
