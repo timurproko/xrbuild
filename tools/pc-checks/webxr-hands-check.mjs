@@ -5,6 +5,7 @@
 import { randomUUID } from 'node:crypto';
 import { MODE_LANES } from './mode-matrix.mjs';
 import { countedPause } from './waits.mjs';
+import { unanswered } from './recording-reads.mjs';
 
 const RECORDER = '/api/panel-extensions/bundled%3Ahand-recorder/';
 /** Each take's length in seconds: the Browser's, the Browser's second take the run ends in, and each Quest mode's. */
@@ -99,11 +100,11 @@ async function listed(state, sleep, id, tolerant = false) {
 }
 
 async function described(run, api, reading, label, take, how) {
-  const skeleton = await api(run.port, 'POST', RECORDER + 'skeleton', { id: take.id }).catch(error => ({ error: error.message }));
+  const skeleton = await api(run.port, 'POST', RECORDER + 'skeleton', { id: take.id }).catch(error => ({ error: error.message, unread: unanswered(error.status) }));
   const ending = how === 'stopped by the person' ? 'stopped' : 'run ended';
   if (skeleton.error) {
-    reading({ label: 'Hands recording', step: label, ending, stored: true, opened: false, seconds: take.duration, platform: take.platform, reason: skeleton.error });
-    return `${label}: stored ${takeLength(take.duration)} (${how}), but it could not be opened again (${skeleton.error}).`;
+    reading({ label: 'Hands recording', step: label, ending, stored: true, opened: skeleton.unread ? null : false, seconds: take.duration, platform: take.platform, reason: skeleton.error });
+    return `${label}: stored ${takeLength(take.duration)} (${how}), but ${skeleton.unread ? 'readback was not observed' : 'it could not be opened again'} (${skeleton.error}).`;
   }
   const valid = share(skeleton.frames);
   reading({ label: 'Hands recording', step: label, ending, stored: true, opened: true, seconds: take.duration, platform: take.platform, previewSamples: skeleton.frames.length, validJoints: valid });

@@ -84,6 +84,7 @@ export function benchCommandsFor(check, part = 'all') {
  */
 export function buildNeedsFor(check, part = 'all') {
   const family = familyOf(check);
+  if (family === 'recorder-video') return ['host'];
   if (family === 'cameraview') return ['host', 'hand-tracker'];
   if (family === 'record') return ['camera-recorder', 'bench-hands'];
   if (family === 'turn' || family === 'tune') return ['host', 'hand-tracker', 'camera-recorder', 'bench-hands', 'ascendis'];

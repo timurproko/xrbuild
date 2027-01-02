@@ -407,7 +407,7 @@ export class Panel {
   acquireCapture(label: string): () => void {
     return this.captureRegistry.acquire(label, () => this.handSessions.busy || this.preparingNativeRun || this.preparingPreview || this.runner.busy || this.restartPending || this.changingPlugins || this.maintainingCache || this.pluginConsumers > 0 || this.settingsWritesBusy() || this.jobs.active().length > 0);
   }
-  private readonly diagnosticScope = new AsyncLocalStorage<object>();
+  private readonly diagnosticScope = new AsyncLocalStorage<{ owner: object; signal?: AbortSignal }>();
   private diagnosticOwner: object | null = null;
   /** The browser the running Debug test was started from, where its Browser launches open; null when it could not be read. */
   private diagnosticBrowser: string | null = null;
@@ -428,14 +428,14 @@ export class Panel {
     };
   }
   get debugTestHeld(): boolean { return this.diagnosticOwner !== null; }
-  withTestCapture<T>(operation: () => T): T {
+  withTestCapture<T>(operation: () => T, signal?: AbortSignal): T {
     if (!this.diagnosticOwner) throw new HttpError(409, 'Test ownership ended');
-    return this.diagnosticScope.run(this.diagnosticOwner, operation);
+    return this.diagnosticScope.run({ owner: this.diagnosticOwner, signal }, operation);
   }
   /** A Debug test asked this headset Run to skip XR Build Dev so it can measure the manual Meta Browser lane. Every headset Run request sets it, so it never outlives the test that held it. */
   private metaBrowserOnly = false;
   private testLaunchOwner(): object | undefined {
-    const owner = this.diagnosticScope.getStore();
+    const owner = this.diagnosticScope.getStore()?.owner;
     return owner && owner === this.diagnosticOwner ? owner : undefined;
   }
   /**
@@ -447,7 +447,11 @@ export class Panel {
   }
   private refuseCaptureConflict(): void {
     const owner = this.captureOwner;
-    if (owner !== this.diagnosticScope.getStore()) captureConflictRefusal(owner);
+    if (owner !== this.diagnosticScope.getStore()?.owner) captureConflictRefusal(owner);
+  }
+  private refuseExpiredTestLaunch(): void {
+    const test = this.diagnosticScope.getStore();
+    if (test && (test.owner !== this.diagnosticOwner || test.signal?.aborted)) throw new HttpError(409, 'Test launch ended');
   }
   private readonly restartFileWrites = new Map<AbortController, Promise<void>>();
   private refuseRestartFileWrite(): void { restartFileWriteRefusal(this.restartPending, this.restartPreparing); }
@@ -673,6 +677,7 @@ export class Panel {
       prepareCatalogIcons: (...args) => panel.rebuild.browserBuild.prepareCatalogIcons(...args),
       prepareProject: (...args) => panel.prepareProject(...args),
       refuseCaptureConflict: (...args) => panel.refuseCaptureConflict(...args),
+      refuseExpiredTestLaunch: () => panel.refuseExpiredTestLaunch(),
       refuseDuringUpdate: (...args) => panel.refuseDuringUpdate(...args),
       refuseIfBusy: (...args) => panel.refuseIfBusy(...args),
       refuseIfLaunchBlocked: (...args) => panel.refuseIfLaunchBlocked(...args),

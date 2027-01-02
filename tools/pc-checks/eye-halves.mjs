@@ -19,10 +19,15 @@ export function decodePng(bytes) {
   }
   if (!header || header.depth !== 8 || ![2, 6].includes(header.color) || header.interlace) throw new Error('only 8-bit RGB or RGBA PNGs are read');
   const { width, height } = header, channels = header.color === 6 ? 4 : 3, stride = width * channels;
-  const raw = inflateSync(Buffer.concat(data)), out = Buffer.alloc(width * height * 4, 255);
+  if (!width || !height) throw new Error('Empty PNG');
+  const size = height * (stride + 1), raw = inflateSync(Buffer.concat(data), { maxOutputLength: size });
+  if (raw.length !== size) throw new Error('Incomplete PNG pixels');
+  const out = Buffer.alloc(width * height * 4, 255);
   const line = Buffer.alloc(stride), previous = Buffer.alloc(stride);
   for (let y = 0; y < height; y++) {
-    const filter = raw[y * (stride + 1)], source = raw.subarray(y * (stride + 1) + 1, (y + 1) * (stride + 1));
+    const filter = raw[y * (stride + 1)];
+    if (filter > 4) throw new Error('Invalid PNG filter');
+    const source = raw.subarray(y * (stride + 1) + 1, (y + 1) * (stride + 1));
     for (let x = 0; x < stride; x++) {
       const left = x >= channels ? line[x - channels] : 0, up = previous[x], upLeft = x >= channels ? previous[x - channels] : 0;
       const predictor = filter === 1 ? left : filter === 2 ? up : filter === 3 ? (left + up) >> 1
