@@ -203,14 +203,13 @@ test('recognition stays within the accuracy bar in every language, one turn per 
   assert.deepEqual(rows.filter(row => row.refused).map(row => row.file), [], 'no sentence in a chosen language is refused');
 });
 
-// One language is turned on for each language here: these tests are about what the words do, and telling short Russian from
-// Ukrainian is XR2-1440's, measured in the accuracy test above.
+// All five languages are on, as by default: each sentence is also told apart from the other four languages.
 const FIVE = ['en', 'ru', 'uk', 'pl', 'de'];
 const heardAs = turns => turns.map(event => event.type === 'turn' ? `${event.turn.language}: ${event.turn.text}` : `refused as ${event.language}: ${event.text}`);
 
 test('recorded speech: Cancel in the order window closes it and undoes nothing, a Quantity of 10 is set and "step number three" opens the Card step, in five languages', async () => {
   for (const language of FIVE) {
-    const { app, controller, turns } = await rig({ scene: 'review', settings: { languages: [language] } });
+    const { app, controller, turns } = await rig({ scene: 'review' });
     app.values.set('quantity', 3);
     app.show('review-dialog');
     await speak(controller, clip(`${language}-window-cancel.wav`));
@@ -225,7 +224,7 @@ test('recorded speech: Cancel in the order window closes it and undoes nothing, 
 
 test('recorded speech into a field: next moves on, naming the card style leaves the field and sets it, an ordinary sentence is written and "delete the last word" removes one, in five languages', async () => {
   for (const language of FIVE) {
-    const { app, controller, turns } = await rig({ scene: 'card', settings: { languages: [language] } });
+    const { app, controller, turns } = await rig({ scene: 'card' });
     app.registry.setFocus('to');
     await speak(controller, clip(`${language}-field-name.wav`));
     const name = app.value('to');
