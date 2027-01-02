@@ -31,13 +31,17 @@ Sentences were played through the real recogniser, language identifier and contr
   one sentence's language is detected no language counts as known, and the first goes to the likeliest chosen language.
   Of 74 Russian sentences read by people, the identifier hears 26 as Ukrainian on their first second and none on the
   whole sentence.
-- **Russian leads Ukrainian when neither came before.** The identifier gives short Russian commands to Ukrainian far
-  more often than the reverse, so without an earlier sentence in either language Ukrainian needs 0.75 of the two
-  languages' share: three of 13 Russian commands get 0.71 to 1.00, every Ukrainian one 0.81 or more.
+- **Russian needs only to lead Ukrainian.** The identifier gives short Russian commands to Ukrainian far more often
+  than the reverse: 4 of 21 recorded Russian commands get 0.71 to 1.00 of the two languages' share, while no Ukrainian
+  one gives Russian more than 0.14. So Russian wins whenever it leads, also after a Ukrainian sentence, and Ukrainian
+  needs 0.75 of the two with no earlier sentence in either, and 0.95 (0.85 on 2 s of speech) after a Russian one. Had
+  Russian needed as much to come back, one Russian sentence heard as Ukrainian kept up to 9 after it in Ukrainian.
 - **Refuse only what fits none of the chosen languages.** A sentence is refused when it has at least 2 s of speech, one
   language that is not chosen holds 0.95 or more, and the chosen languages together hold under 0.03. Under every choice
   of the five languages no recorded sentence in a chosen language reaches it; clearly spoken English or Ukrainian with
-  that language off does. Shorter or less certain speech is recognised in the likeliest chosen language.
+  that language off does. Shorter or less certain speech is recognised in the likeliest chosen language. A refused
+  sentence is answered "not understood" in the person's language, the fixed Spoken language or the language of the
+  sentences before it; the language heard is never named, since the identifier's name for it is often wrong.
 - **A fixed Spoken language** still measures the speech, so speech in none of the chosen languages is refused, but it
   never moves the sentence to another language and never refuses it for sounding like one.
 

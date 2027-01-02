@@ -1,4 +1,4 @@
-import { SPEECH_LANGUAGE_NAMES, type SpeechLanguage } from '../types.ts';
+import type { SpeechLanguage } from '../types.ts';
 import type { LidReading } from './core.ts';
 
 /**
@@ -16,17 +16,21 @@ export const close = (a: string, b: string): boolean => CLOSE[a]?.includes(b) ??
 const SHORT_SPEECH = 2;
 
 /**
- * TinyLID gives a short Russian sentence to Ukrainian far more often than the reverse. Of the two languages' share, it
- * gives Ukrainian 0.71, 0.88 and 1.00 for three of the 13 recorded Russian commands, and 0.81 or more to every Ukrainian
- * one; on whole sentences read by people it is clear either way. Where no earlier sentence was in either language,
- * Ukrainian needs this share of the two; Russian needs only to lead.
+ * How much of the two close languages' share each needs: with no earlier sentence in either, and after one in the other
+ * (on a short sentence, and on a longer one). TinyLID gives a short Russian sentence to Ukrainian far more often than the
+ * reverse: it gives Ukrainian 0.71 to 1.00 of the two for 4 of 21 recorded Russian commands, and Russian at most 0.14
+ * for any of 21 Ukrainian ones; on whole sentences read by people it is clear either way. So Russian needs only to
+ * lead, and Ukrainian needs a clear lead, more again after a Russian sentence.
  */
-const LEAN: Readonly<Record<string, number>> = { uk: 0.75 };
+const WITHIN: Readonly<Record<string, { first: number; after: readonly [short: number, long: number] }>> = {
+  ru: { first: 0.5, after: [0.5, 0.5] },
+  uk: { first: 0.75, after: [0.95, 0.85] },
+};
 
 /**
  * The language a sentence is recognised in, from TinyLID's verdict on its speech and `from`, the language of the
  * sentences before it, or null while none is known. The earlier language weighs strongly: moving away needs 0.85 of the
- * chosen languages on a short sentence and 0.6 on a longer one, and between close languages 0.95 and 0.85 of the two.
+ * chosen languages on a short sentence and 0.6 on a longer one, and between close languages what `WITHIN` says.
  * The first sentence goes to the likeliest chosen language.
  */
 export function decide(verdict: Verdict, from: SpeechLanguage | null, speechSeconds: number): SpeechLanguage {
@@ -35,9 +39,10 @@ export function decide(verdict: Verdict, from: SpeechLanguage | null, speechSeco
   if (kin) {
     // TinyLID is sure of the pair sooner than of either language in it: the pair's share moves a sentence to it.
     const pair = shares[to]! + shares[kin]!, within = pair > 0 ? shares[to]! / pair : 0;
-    if (from === kin) return within >= (short ? 0.95 : 0.85) ? to : kin;
+    const need = WITHIN[to]!;
+    if (from === kin) return within >= need.after[short ? 0 : 1] ? to : kin;
     if (from === to) return to;
-    const pick = within >= (LEAN[to] ?? 0.5) ? to : kin;
+    const pick = within >= need.first ? to : kin;
     return from === null || pair >= (short ? 0.85 : 0.6) ? pick : from;
   }
   return from === null || to === from || verdict.p >= (short ? 0.85 : 0.6) ? to : from;
@@ -82,8 +87,7 @@ export function judge(reading: LidReading, codes: readonly string[], chosen: rea
   return verdict;
 }
 
-/** The language's name for a caption: the five the app knows, else the browser's own name for the code. */
-export function languageName(code: string): string {
-  if (code in SPEECH_LANGUAGE_NAMES) return SPEECH_LANGUAGE_NAMES[code as SpeechLanguage];
-  try { return new Intl.DisplayNames(['en'], { type: 'language' }).of(code) ?? code; } catch { return code; }
-}
+/** What a sentence in none of the chosen languages is answered with, in the person's language: the language heard is never named. */
+export const NOT_UNDERSTOOD: Readonly<Record<SpeechLanguage, string>> = {
+  en: 'Not understood', ru: 'Не удалось понять', uk: 'Не вдалося зрозуміти', pl: 'Nie udało się zrozumieć', de: 'Nicht verstanden',
+};

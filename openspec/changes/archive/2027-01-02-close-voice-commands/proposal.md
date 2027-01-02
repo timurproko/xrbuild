@@ -16,7 +16,7 @@ approved this plan; it holds no choice the request leaves open.
   before it weighs strongly: moving away needs clear evidence, more on a short sentence, and more again between Russian
   and Ukrainian.
 - A fixed Spoken language recognises every sentence in that language and never refuses it for sounding like another.
-- Speech is refused for its language only when it is clearly in none of the chosen languages.
+- Speech is refused only when it is clearly in none of the chosen languages, and is then answered "not understood" in the person's language, with no language named.
 - The speech tests say their sentences as people do (0.3 s of quiet before, 2.2 s after), and every recorded sentence of
   every language, short commands most of them, is under the accuracy bar.
 

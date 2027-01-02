@@ -74,12 +74,22 @@ test('a speaker who stops to think mid-sentence still says one sentence (intent:
   }
 });
 
-test('speech clearly in a language that is turned off is heard and refused, not acted on (intent: the chosen languages)', async () => {
-  const { app, controller, turns } = await rig({ settings: { languages: ['ru', 'de'] } });
+test('speech clearly in a language that is turned off runs nothing and is answered in the person\'s language, naming no language (intent: the chosen languages)', async () => {
+  const { app, controller, turns } = await rig({ settings: { languages: ['ru', 'de'] }, values: { color: 'red' } });
   await speak(controller, clip('en-gold-and-next.wav'));
-  assert.deepEqual(turns.map(event => [event.type, event.language]), [['refused', 'en']]);
-  assert.notEqual(app.value('color'), 'gold');
+  // Russian is the first chosen language, so the speaker's language until a sentence says otherwise.
+  assert.deepEqual(turns.map(event => [event.type, event.language]), [['refused', 'ru']]);
+  assert.deepEqual(controller.snapshot.result, { kind: 'refused', text: 'Не удалось понять' });
+  assert.equal(app.value('color'), 'red');
   assert.equal(app.current, 'customize');
+});
+
+test('one Russian sentence heard as Ukrainian does not keep the next ones in Ukrainian (intent: language switching)', async () => {
+  // TinyLID gives ru-teddy-and-continue to Ukrainian at 0.99 of the two languages, ru-color-blue to Russian at 0.81 and
+  // ru-go-back to Ukrainian at 0.88: Russian wins when it leads, and Ukrainian needs more than that after a Russian sentence.
+  const { controller, turns } = await rig();
+  for (const name of ['ru-teddy-and-continue', 'ru-color-blue', 'ru-go-back']) await speak(controller, clip(`${name}.wav`));
+  assert.deepEqual(turns.slice(1).map(event => event.turn.language), ['ru', 'ru'], turns.map(event => `${event.turn.language}: ${event.turn.text}`).join(' | '));
 });
 
 test('a fixed spoken language recognises speech in another language instead of refusing it (intent: Spoken language)', async () => {

@@ -1,7 +1,7 @@
 import type { VoiceAssistant, Outcome } from '../assistant.ts';
 import type { SpeechLanguage, VoiceEvent, VoiceSettings } from '../types.ts';
 import { wordsText, type Accuracy, type AsrEvent, type LidReading, type Word } from './core.ts';
-import { close, decide, judge, languageName, LID_AT, type Verdict } from './language.ts';
+import { close, decide, judge, LID_AT, NOT_UNDERSTOOD, type Verdict } from './language.ts';
 import type { MicrophoneFailure } from './capture.ts';
 
 /** One recognition at a time. The controller serialises every call, so an implementation may be a worker or a plain object. */
@@ -389,10 +389,10 @@ export class SpeechController {
     return judge(reading, this.options.engine.codes, among);
   }
 
-  /** Speech that fits none of the chosen languages: the only speech refused for its language. */
-  private refuse(turn: OpenTurn, outside: { code: string }) {
-    turn.refused = outside.code;
-    turn.refusedText = `Heard ${languageName(outside.code)}, which is not turned on`;
+  /** Speech that fits none of the chosen languages: nothing runs, and the person is told in their own language. */
+  private refuse(turn: OpenTurn) {
+    turn.refused = turn.from;
+    turn.refusedText = NOT_UNDERSTOOD[turn.from];
   }
 
   private join(turn: OpenTurn): Float32Array {
@@ -446,7 +446,7 @@ export class SpeechController {
     // The next turn is open at once, so words said right after this one are not lost.
     if (this.running && this.settings.listening === 'continuous') await this.openTurn();
     if (turn.refused) {
-      this.set({ partial: '', final: text, result: { kind: 'refused', text: turn.refusedText ?? `Heard ${languageName(turn.refused)}` }, timing: timing(null, 0), state: this.idleState() });
+      this.set({ partial: '', final: text, result: { kind: 'refused', text: turn.refusedText ?? NOT_UNDERSTOOD[turn.from] }, timing: timing(null, 0), state: this.idleState() });
       this.emit({ type: 'refused', language: turn.refused, text });
       return;
     }
@@ -475,7 +475,7 @@ export class SpeechController {
    * its first second had moved it elsewhere.
    */
   private async settle(turn: OpenTurn, verdict: Verdict, flush: () => Promise<void>): Promise<void> {
-    if (verdict.outside) { this.refuse(turn, verdict.outside); return; }
+    if (verdict.outside) { this.refuse(turn); return; }
     if (this.settings.spoken !== 'auto') return;
     const from = this.known ? turn.from : null, language = decide(verdict, from, turn.speech);
     // Kept: the sentence stays in the earlier language against TinyLID's pick.

@@ -33,7 +33,8 @@ reaches the assistant. Settings: Voice, Microphone (System default, or one of th
 button, the V key or the `push-to-talk` controller action is held), Captions, Action feedback, Languages, Spoken language and
 Speech accuracy. On automatic each sentence is recognised in the likeliest of the chosen languages, and stays in the
 language of the sentences before it unless the whole sentence is clearly another; a fixed Spoken language recognises every
-sentence in it. Speech is refused only when it is clearly in none of the chosen languages. A sentence ends after 1.6 s
+sentence in it. Speech is refused only when it is clearly in none of the chosen languages, with "not understood" in
+the person's language and no language named. A sentence ends after 1.6 s
 without new words or speech (sooner in English, Russian and Ukrainian, whose pack hears the end of a turn), so commands
 can follow each other closely. With a text control focused, sentences fill it and "done" returns to commands. Debug topics: Voice and
 Voice timing (words only with Keep transcripts in logs on). `npx tsx test/speech/measure.mjs` prints word error and latency

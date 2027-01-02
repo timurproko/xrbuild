@@ -10,7 +10,7 @@
 
 - [x] 2.1 The whole sentence decides its language; a move away from the earlier language needs 0.85 on short speech and 0.6 on longer, and 0.95 and 0.85 between Russian and Ukrainian.
 - [x] 2.2 A fixed Spoken language never moves or refuses a sentence for sounding like another language.
-- [x] 2.3 Speech is refused only with 2 s of speech or more, 0.95 or more for one language that is not chosen and under 0.03 for the chosen ones together.
+- [x] 2.3 Speech is refused only with 2 s of speech or more, 0.95 or more for one language that is not chosen and under 0.03 for the chosen ones together, and the refusal says "not understood" in the person's language without naming a language.
 
 ## 3. Speech tests as people speak
 
