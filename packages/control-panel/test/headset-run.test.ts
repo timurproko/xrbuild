@@ -2230,6 +2230,11 @@ for (const outcome of ['rejects', 'succeeds'] as const) {
     const atPrepare = new Promise<void>(resolve => { reached = resolve; }), gate = new Promise<void>(resolve => { release = resolve; });
     const prepare = artifacts.prepare.bind(artifacts);
     artifacts.prepare = async (...args: unknown[]) => { if (!held) { held = true; reached(); await gate; if (outcome === 'rejects') throw new Error('correction preparation failed'); } return prepare(...args); };
+    // The cancelled launch must never install Hands: a later guard would hide a missing check, so the install itself is observed.
+    const installed: unknown[] = [], setLiveHands = panel.runHandsDelivery.setLiveHands.bind(panel.runHandsDelivery);
+    panel.runHandsDelivery.setLiveHands = (live: unknown, ...rest: unknown[]) => { if (live) installed.push(live); return (setLiveHands as any)(live, ...rest); };
+    const logged: string[] = [];
+    (panel.launches as any).ports.log = (line: string) => logged.push(line);
     const starting = launchWithAttempt(f, 'attempt-cancelled-in-preparation');
     try {
       await Promise.race([atPrepare, new Promise((_, no) => setTimeout(() => no(new Error('the launch never reached the correction preparation')), 15_000))]);
@@ -2239,6 +2244,9 @@ for (const outcome of ['rejects', 'succeeds'] as const) {
     assert.equal(refused.status, 409);
     assert.match(JSON.stringify(refused.json), /cancelled before it started/);
     assert.doesNotMatch(JSON.stringify(refused.json), /correction preparation failed/);
+    assert.equal(refused.json.details?.reason, 'launch-stopped', 'answered as a stopped launch');
+    assert.equal(installed.length, 0, 'a cancelled launch never installs Hands');
+    assert.deepEqual(logged, [], 'a cancelled launch writes no failure line');
     assert.equal(panel.runner.busy, false, 'nothing was reserved');
     assert.equal(panel.previewProjection ?? null, null);
     assert.equal(panel.activeRun ?? null, null);

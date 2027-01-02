@@ -95,8 +95,9 @@ export function endProcessByIdentity(pid: number, created: bigint, timeoutMs = 5
   if (process.platform !== 'win32') return Promise.resolve('gone');
   return runEndScript(endProcessScript(pid, created, timeoutMs), timeoutMs);
 }
-/** The script of endProcessByIdentity; `terminate` is the termination call, replaceable only so a test can make it fail on a disposable process. */
-export function endProcessScript(pid: number, created: bigint, timeoutMs: number, terminate = '[Own.Proc]::TerminateProcess($h, 1)'): string {
+/** The script of endProcessByIdentity; `refuseTermination` replaces the termination call with a fixed failure, only so a test can exercise that branch on a disposable process. */
+export function endProcessScript(pid: number, created: bigint, timeoutMs: number, refuseTermination = false): string {
+  const terminate = refuseTermination ? '$false' : '[Own.Proc]::TerminateProcess($h, 1)';
   return `$ErrorActionPreference = 'Stop'
 Add-Type -Namespace Own -Name Proc -MemberDefinition '
 [DllImport("kernel32.dll", SetLastError=true)] public static extern IntPtr OpenProcess(uint access, bool inherit, uint pid);
@@ -114,7 +115,7 @@ try {
   elseif ([Own.Proc]::WaitForSingleObject($h, ${Math.max(1, Math.floor(timeoutMs) - 1_000)}) -eq 0) { 'ended' } else { 'timeout' }
 } finally { [void][Own.Proc]::CloseHandle($h) }`;
 }
-export function runEndScript(script: string, timeoutMs: number): Promise<EndOutcome> {
+function runEndScript(script: string, timeoutMs: number): Promise<EndOutcome> {
   return new Promise((resolve) => execFile('powershell.exe', ['-NoProfile', '-NonInteractive', '-Command', script], { windowsHide: true, timeout: timeoutMs }, (error, stdout) => {
     const answer = String(stdout ?? '').trim();
     resolve(!error && (answer === 'ended' || answer === 'gone' || answer === 'mismatch' || answer === 'timeout') ? answer : 'error');

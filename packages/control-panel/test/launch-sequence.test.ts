@@ -620,6 +620,39 @@ test('an unrouted or malformed launch path over HTTP neither refuses nor cancels
   assert.equal(f.started.length + f.opened.length, 1);
 });
 
+// A Stop that arrives while Desktop hand-correction preparation is held wins over the late result, whether it rejects or succeeds.
+for (const outcome of ['rejects', 'succeeds'] as const) {
+  test(`an ordinary Stop during Desktop hand-correction preparation that then ${outcome} answers the Play as stopped: no Hands, no host, no failure line, Play free`, { timeout: 30_000 }, async t => {
+    const { f, lines } = await gated(t, { gateAdmission: false }), gate = barrier(), atPrepare = barrier();
+    const hands = await f.tracker('Desk tracker', 'simulated', .7);
+    await f.client.choose('desk', { general: { inputs: ['hand'] }, hands: { presetId: hands } });
+    const artifacts = f.panel.correctionArtifacts, prepare = artifacts.prepare.bind(artifacts);
+    let held = false;
+    artifacts.prepare = async (...args: unknown[]) => { if (!held) { held = true; atPrepare.open(); await gate.opened; if (outcome === 'rejects') throw new Error('correction preparation failed'); } return prepare(...args); };
+    const installed: unknown[] = [], setLiveHands = f.panel.runHandsDelivery.setLiveHands.bind(f.panel.runHandsDelivery);
+    f.panel.runHandsDelivery.setLiveHands = (live: unknown, ...rest: unknown[]) => { if (live) installed.push(live); return (setLiveHands as any)(live, ...rest); };
+    const stopIn = entries(f, 'stopRun');
+    const first = press(f, 'desk');
+    try {
+      await Promise.race([atPrepare.opened, new Promise((_, no) => setTimeout(() => no(new Error('the launch never reached the correction preparation')), 15_000))]);
+      const stopping = f.client.request('POST', '/api/run/stop');
+      await until('Stop to be inside its handler', () => stopIn.count === 1);
+      gate.open();
+      await stopping;
+    } finally { gate.open(); }
+    const reply = await first;
+    assert.equal(reply.status, 409);
+    assert.equal(reply.json.details?.reason, 'launch-stopped', 'the Play is answered as stopped, not as a preparation failure');
+    assert.equal(installed.length, 0, 'a stopped launch never installs Hands');
+    assert.equal(f.started.length, 0, 'no host was started');
+    assert.deepEqual(lines.filter(line => line.includes('failed')), [], 'a stopped launch writes no failure line');
+    assert.equal(f.panel.activeRun ?? null, null);
+    const again = await press(f, 'desk');
+    assert.ok(again.status === 200 || again.status === 202, `Play is free again (answered ${again.status})`);
+    assert.equal(f.started.length, 1, 'the fresh Play starts the host');
+  });
+}
+
 // Counts the times a Panel Stop entry point is entered, so a test waits for the request it sent to be inside the handler instead of allowing a delay.
 function entries(f: { panel: unknown }, name: 'stopRun' | 'stopOwnedRun') {
   const panel = f.panel as any, real = panel[name].bind(panel), seen = { count: 0 };
