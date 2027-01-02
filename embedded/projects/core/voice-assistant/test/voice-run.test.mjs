@@ -12,6 +12,6 @@ test('the quick voice run keeps each case that passed passing', async t => {
   assert.equal(results.length, QUICK.length * 2, 'every quick case ran spoken and typed');
   const known = new Map(QUICK.map(q => [q.id, q]));
   const worse = results.filter(r => known.get(r.id)[r.mode] === 'pass' && !r.pass);
-  for (const r of results.filter(r => known.get(r.id)[r.mode] === 'fail' && r.pass)) t.diagnostic(`${r.id} (${r.mode}) passes now: mark it pass in quick.mjs`);
+  for (const r of results.filter(r => known.get(r.id)[r.mode] === 'fail')) t.diagnostic(r.pass ? `${r.id} (${r.mode}) passes now: mark it pass in quick.mjs` : `${r.id} (${r.mode}) still fails, a known fault: ${known.get(r.id).cause}`);
   assert.deepEqual(worse.map(r => `${r.id} (${r.mode}): ${r.stage}; heard ${JSON.stringify((r.heard ?? []).map(h => h.text))}; chose ${JSON.stringify(r.chosen)}; ${JSON.stringify(r.diff)}${r.error ? `\n${r.error}` : ''}`), []);
 });
