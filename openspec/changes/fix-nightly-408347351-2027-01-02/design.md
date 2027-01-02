@@ -35,6 +35,22 @@ Each failed job, its cause, the merge that introduced it and what repairs it.
   from the click to the display frame that first shows the menu, against the same one-second budget; the test's clock
   and its process's longest event-loop delay are logged beside it.
 
+## Validation
+
+Before the fix each failing check failed with the nightly's own error; after it each passes on hosted CI.
+
+- **Host build and tests**: the new `launch-steps.test.mjs` case ("Stop while launching passes when the panel refuses
+  the launch Stop ended, on Browser and on Desktop") failed on the unfixed rule with "Stop while launching: the launch
+  never opened (Native launch was cancelled)" and passes with the fix (9 of 9 in the file). The native lane of
+  `ci-lanes.yml` at the fix (run 53250380211) built the host and passed every real-host step; in App launch steps with
+  the real host, Stop while launching on desktop read the refusal "Native launch was cancelled", the run state stayed
+  idle for 20 s after Stop, and the fixture passed 1 of 1 with all six parts.
+- **Control-panel tests 2/6**: the files lane ran `recordings-viewer-browser.test.ts` for 10 rounds at the fix (run
+  53250808826): 10 of 10 rounds passed 7 of 7. Across 31 or 32 presses a round, the longest press took at most 16 ms
+  in the page and at most 187 ms by the test's clock; the test process's longest event-loop delay was at most 29 ms.
+- **Control-panel tests 3/6** and **Node tests**: one files-lane round at the branch head (run 53250987678) passed
+  `debug-test-message.test.ts`, `ci-policy.test.mjs` with the shared planner and `launch-steps.test.mjs`, 59 of 59.
+
 ## Evidence
 
 Nightly `CI` on the default branch failed at a74baf4: https://github.com/timurproko/xrbuild/actions/runs/53242452629
