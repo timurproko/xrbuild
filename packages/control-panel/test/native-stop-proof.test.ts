@@ -43,15 +43,28 @@ test('a close made in the explicit Stop\'s own async chain is counted', async ()
   assert.deepEqual(orderlyStopProblems({ ...clean, kills: rec.kills }), []);
 });
 
-test('the wiring counts the close sent inside the real Stop route and not one the runner sent on its own', async t => {
+test('the wiring counts the close the real Stop route sends and not an independent close that lands while that Stop is pending', async t => {
   const f = await runOperationFixture(t), runner = f.panel.runner as any;
-  runner.kill = async () => {};
-  runner.stop = async () => { await runner.kill(4242, false); runner.s.phase = 'idle'; };
+  const gate = () => { let open!: () => void; const done = new Promise<void>(r => { open = r; }); return { open, done }; };
+  const bounded = <T>(p: Promise<T>) => Promise.race([p, new Promise<never>((_, rej) => setTimeout(() => rej(new Error('gate timed out')), 5000).unref())]);
+  const entered = gate(), holdStop = gate(), startIndependent = gate(), received: Array<{ pid: number; force: boolean }> = [];
+  runner.kill = async (pid: number, force: boolean) => { received.push({ pid, force }); };
+  runner.stop = async () => { entered.open(); await holdStop.done; await runner.kill(4242, false); runner.s.phase = 'idle'; };
   const kills = wireScopedCloseRecorder(f.panel);
   runner.s = { ...runner.s, phase: 'running', projectId: 'desk' };
-  await runner.kill(4242, false);
-  assert.deepEqual(kills, [], 'a close outside the explicit Stop is not counted');
-  const stopped = await f.client.request('POST', '/api/run/stop', {});
-  assert.equal(stopped.status, 200, JSON.stringify(stopped.json));
-  assert.deepEqual(kills, [{ pid: 4242, force: false }], 'the close made through the route and the kill port is counted');
+  // Running was observed above; now the runner's own work (an automatic close after a load error) is queued outside any Stop.
+  const independent = startIndependent.done.then(() => runner.kill(4242, false));
+  try {
+    const stopping = f.client.request('POST', '/api/run/stop', {});
+    await bounded(entered.done);
+    startIndependent.open();
+    await bounded(independent);
+    assert.deepEqual(received, [{ pid: 4242, force: false }], 'the independent close reached the original kill while Stop was pending');
+    assert.deepEqual(kills, [], 'it is not counted as the explicit Stop\'s close');
+    holdStop.open();
+    const stopped = await bounded(stopping);
+    assert.equal(stopped.status, 200, JSON.stringify(stopped.json));
+    assert.deepEqual(received, [{ pid: 4242, force: false }, { pid: 4242, force: false }], 'the route\'s own close is forwarded unchanged');
+    assert.deepEqual(kills, [{ pid: 4242, force: false }], 'only the close the Stop route made is counted');
+  } finally { startIndependent.open(); holdStop.open(); }
 });
