@@ -3,7 +3,7 @@ import { dialogSettings } from './dialog-copy.mjs';
 import { switchHeadsetModes } from './mode-check.mjs';
 import { seenWhile } from './summaries.mjs';
 import { countedPause } from './waits.mjs';
-import { checkChoices, YES_NO, yesNoOther, isYes } from './answers.mjs';
+import { checkChoices, YES_NO, isYes } from './answers.mjs';
 
 export async function askObservation({ answer, signal, log, ownedOnly }, question, choices, display) {
   if (!answer) throw new Error(`Wearer observation required: ${question}`);
@@ -83,10 +83,11 @@ export async function collectInputs(run, variant, io) {
         await asked(`${name}: point at a button. Styles switch automatically. Is the dot on the button?`, YES_NO, `${name}: aim`, {question:'Point at a button: is the dot on it?'});
         await asked(`${name}: is the dot sharp?`, YES_NO, `${name}: dot look`, {question:'Is the dot sharp?'});
       } else if (variant.controllers) {
-        await asked('Put both controllers down and raise your hands. Are your hands up?', YES_NO, 'Before pickup');
-        await asked('Pick up one controller and touch a button with your other hand. Did you?', YES_NO, 'After pickup');
+        await asked('Put down both controllers. Can you see your hands?', YES_NO, 'Before pickup');
+        await asked('Hold one controller. Can your free hand press a button?', YES_NO, 'After pickup');
       } else {
-        await asked('Raise your hands, then press a controller trigger. Did only the hands work?', YES_NO, 'Hands only');
+        await asked('Raise your hands. Can you see them?', YES_NO, 'Hands only');
+        await asked('Press a trigger. Does the app ignore it?', YES_NO, 'Trigger ignored');
       }
     }, advance, style ? `Controller Style: ${name}` : `Input: ${variant.name}`));
   }

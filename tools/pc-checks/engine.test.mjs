@@ -337,7 +337,7 @@ test('Camera recording asks before it closes a running app, and No ends it with 
     const run = runCheck(optionsFor(['record', '--port', String(panel.port), '--out', out, '--seconds', '10']), { answer: async question => { asked.push(question); return reply; } });
     if (reply === 'No') await assert.rejects(run, /Ascendis is still running: the test needs it closed\./);
     else await run;
-    assert.deepEqual(asked, ['Close Ascendis so the recorder can open the cameras? Save your work in it first.']);
+    assert.deepEqual(asked, ['Save your work first. Close Ascendis?']);
     assert.deepEqual(panel.stops, reply === 'Yes' ? [{ projectId: 'apps/ascendis', startedMs: 1 }] : []);
     assert.equal(fs.readdirSync(out).some(name => name.endsWith('-recording')), reply === 'Yes');
   }
@@ -355,7 +355,7 @@ test('a Tracker tuning test asks before it closes a running app, and No ends it 
     const run = runCheck({ ...optionsFor(['tune-fresh-cuda', '--port', String(panel.port), '--out', out]), prepared: { recording } }, { answer: async question => { asked.push(question); return reply; } });
     if (reply === 'No') await assert.rejects(run, /Ascendis is still running: the test needs it closed\./);
     else await run;
-    assert.deepEqual(asked, ['Close Ascendis so the replays have the graphics card to themselves? Save your work in it first.']);
+    assert.deepEqual(asked, ['Save your work first. Close Ascendis?']);
     assert.deepEqual(panel.stops, reply === 'Yes' ? [{ projectId: 'apps/ascendis', startedMs: 1 }] : []);
     const log = fs.readFileSync(path.join(out, fs.readdirSync(out).find(name => name.endsWith('.txt'))), 'utf8');
     assert.equal(log.includes('corepack pnpm bench:hands fresh'), reply === 'Yes');
@@ -2379,12 +2379,9 @@ test('Next ends the wait before a frame: the step still asks its questions and i
     answer: async (question, choices) => { questions.push(question); return choices[0]; },
     reading: row => readings.push(row),
   });
-  assert.deepEqual(questions, ['Raise your hands, then press a controller trigger. Did only the hands work?']);
-  assert.equal(readings.length, 1);
-  assert.equal(readings[0].movedOn, true);
-  assert.equal(readings[0].document, null);
-  assert.equal(readings[0].hands, null);
-  assert.equal(readings[0].diagnostic, null);
+  assert.deepEqual(questions, ['Raise your hands. Can you see them?', 'Press a trigger. Does the app ignore it?']);
+  assert.equal(readings.length, 2);
+  for (const reading of readings) assert.deepEqual([reading.movedOn, reading.document, reading.hands, reading.diagnostic], [true, null, null, null]);
 });
 
 // Nothing measures after an answer any more (XR2-1282): Next pressed once the app draws still asks the question and keeps
@@ -2491,9 +2488,8 @@ test('Headset Hands and Controllers reaches each step\'s substeps in order: its 
   const panel = await questPanel(t, { launch: 'immediate', check: 'inputs', part: 'all', states: [QUEST_DRAWN] });
   const watch = watchSubsteps('inputs', { platform: 'headset' }, { answer: answerFirst, reading: () => {} });
   await panel.run(watch.io);
-  // Hands only: start, one question. Controllers only: start, then per Controller Style two questions. Both: start, then two
-  // questions. Each is read while it shows, so no step measures after an answer.
-  assert.deepEqual(watch.verify(), [{ part: 'hands', count: 2, reached: 2 }, { part: 'controllers', count: 7, reached: 7 }, { part: 'both', count: 3, reached: 3 }]);
+  // Hands only and Both each have a start and two questions; Controllers only asks twice per style.
+  assert.deepEqual(watch.verify(), [{ part: 'hands', count: 3, reached: 3 }, { part: 'controllers', count: 7, reached: 7 }, { part: 'both', count: 3, reached: 3 }]);
 });
 
 test('Headset VR and MR asks in MR, switches to VR and back, and reaches each substep in order', async t => {
@@ -2501,8 +2497,8 @@ test('Headset VR and MR asks in MR, switches to VR and back, and reaches each su
   const panel = await questPanel(t, { launch: 'immediate', check: 'mode', part: 'all', seconds: 0, states: [drawn] });
   const watch = watchSubsteps('mode', { platform: 'headset' }, { answer: answerFirst, reading: () => {} });
   await panel.run(watch.io);
-  assert.deepEqual(watch.verify(), [{ part: 'cable-xr-dev', count: 5, reached: 5 }]);
-  assert.deepEqual(watch.positions('cable-xr-dev'), [0, 1, 2, 3, 4]);
+  assert.deepEqual(watch.verify(), [{ part: 'cable-xr-dev', count: 6, reached: 6 }]);
+  assert.deepEqual(watch.positions('cable-xr-dev'), [0, 1, 2, 3, 4, 5]);
 });
 
 test('Hand appearance reaches each mode\'s substeps in order: a mesh preset\'s Meta hands and four questions, a skeleton preset\'s three', async t => {
