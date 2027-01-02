@@ -254,7 +254,7 @@ For adding parameters, see the [declaration-only recipe](embedded-extensions.md#
 - `.github/` - CI (`ci.yml`: ready PRs keep fast selected checks; full Windows host build/tests run nightly on
   `main` or by explicit CI dispatch, not on PRs or `main` pushes), nightly triage, and
   `delivery.yml`, which only forwards pull-request events and the bot credentials to the shared delivery workflow.
-  To run the native checks by hand, or to repeat an edited or flaky test back to back in one job, dispatch `ci-lanes.yml` (inputs `lane`: `native` or `files`, `files`: space-separated test paths, `rounds`: 1 to 10). The files lane sets `XRB_CORE` and `XRB_PLUGIN_API` to the checkout and runs each round through `pnpm test:focus`, so embedded plugin owner tests run there too; naming a hand-tracking sample test file also installs that sample's own dependencies from the embedded workspace. It publishes no `CI required` check; the pull request's own CI stays the merge gate.
+  To run the native checks by hand, or to repeat an edited or flaky test back to back in one job, dispatch `ci-lanes.yml` (inputs `lane`: `native` or `files`, `files`: space-separated test paths, `rounds`: 1 to 10). The files lane sets `XRB_CORE` and `XRB_PLUGIN_API` to the checkout and runs each round through `pnpm test:files`, which runs each file the way its own job does (tsx files with their package's tsx, the rest through `pnpm test:focus`, embedded project tests refused), so embedded plugin owner tests run there too; naming a hand-tracking sample test file also installs that sample's own dependencies from the embedded workspace. It publishes no `CI required` check; the pull request's own CI stays the merge gate.
   A ready pull request that adds an unarchived OpenSpec change plans no test job until the delivery bot archives it. A qualifying green run of the same tree lets a merge push skip all jobs. A checks-only push runs Name guard (see [CI build gates](ci-build-gates.md)).
   The hosted control-panel groups set `XRB_TEST_BROWSER` to the Windows runner's preinstalled Chrome. The planner gives each group the test files the change reaches and, on fix pushes, its previous run's failed files. Two guard files run in the public build job, and the Host build and tests job names some control-panel files of its own.
   Their test scratch, Chrome profiles included, is below `runner.temp` on the runner's temp drive, as is that of the
@@ -986,6 +986,10 @@ Use pnpm test:focus or pnpm native:check; they consume DELIVERY_SCRATCH, otherwi
   (`$XDG_CACHE_HOME/xrbuild/s`, normally `~/.cache/xrbuild/s`, elsewhere). The run's tests see `XRB_TEST_ROOT`,
   `APP_TEST_ROOT`, `TEMP`, `TMP` and `TMPDIR` pointing at the run; your own shell's settings are unchanged. Nested
   test commands reuse the same run.
+- `pnpm test:files -- <test files>` runs each file the way its own CI job does, in the same kind of run: a file its
+  package's test script runs with tsx runs with that package's tsx from the package folder, every other file through
+  `pnpm test:focus -- --test-concurrency=2` from the root. A file whose package tests only in a workspace of its own
+  (embedded projects) is refused before anything runs. The files lane of `ci-lanes.yml` runs each round with it.
 - `pnpm native:check --source=<dir> [--target=…] [--test=<exe>]… [-- <node fixtures>]` configures and builds out of
   tree in `<run>/b`, runs the named test executables and downstream fixtures (`--env=NAME[=<file>]` points a fixture
   variable at the build output), then removes the run. It never moves the product host cache, plugin install roots,
