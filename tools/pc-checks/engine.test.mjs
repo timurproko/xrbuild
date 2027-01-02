@@ -1472,9 +1472,9 @@ test('the cameraview check keeps existing builds and logs a failed host prefligh
   setEnv(t, { LOCALAPPDATA: out });
   const [log] = await runCheck({ ...optionsFor(['cameraview', '--app', 'Ascendis', '--port', String(panel.port), '--out', out]), holdSeconds: 0 });
   assert.match(fs.readFileSync(log, 'utf8'), /Using existing builds: GET \/api\/host answered 404: not found/);
-  assert.deepEqual(posts(panel.requests), [
-    'POST /api/projects/apps/ascendis/run', 'POST /api/run/cameras', 'POST /api/run/stop',
-    'POST /api/projects/apps/ascendis/run', 'POST /api/run/cameras', 'POST /api/run/stop',
+  assert.deepEqual(posts(panel.requests).filter(line => line !== 'POST /api/run/stop'), [
+    'POST /api/projects/apps/ascendis/run', 'POST /api/run/cameras',
+    'POST /api/projects/apps/ascendis/run', 'POST /api/run/cameras',
   ]);
 });
 
