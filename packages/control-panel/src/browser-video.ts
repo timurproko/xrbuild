@@ -222,7 +222,7 @@ export function startBrowserVideo(options: BrowserVideoOptions): HostClip {
               firstSize = size;
               const crop = stereo ? 'crop=trunc(iw/4)*2:trunc(ih/2)*2:0:0,' : '';
               const filter = `${crop}scale=w='min(1920,iw)':h='min(1080,ih)':force_original_aspect_ratio=decrease:force_divisible_by=2,fps=30`;
-              child = (options.spawnEncoder ?? spawn)(selectedEncoder.exe, ['-hide_banner', '-loglevel', 'error', '-analyzeduration', '0', '-probesize', '32', '-f', 'matroska', '-i', 'pipe:0', '-an', '-vf', filter, '-fps_mode', 'passthrough', '-c:v', `${options.format}_${suffix}`, '-pix_fmt', 'yuv420p', '-movflags', 'empty_moov+default_base_moof+frag_keyframe', '-frag_duration', '1000000', '-f', 'mp4', 'pipe:1'], { windowsHide: true, stdio: ['pipe', 'pipe', 'pipe'] });
+              child = (options.spawnEncoder ?? spawn)(selectedEncoder.exe, ['-hide_banner', '-loglevel', 'error', '-analyzeduration', '0', '-probesize', '32', '-f', 'matroska', '-i', 'pipe:0', '-an', '-vf', filter, '-fps_mode', 'passthrough', '-c:v', `${options.format}_${suffix}`, ...(options.format === 'hevc' ? ['-tag:v', 'hvc1'] : []), '-pix_fmt', 'yuv420p', '-movflags', 'empty_moov+default_base_moof+frag_keyframe', '-frag_duration', '1000000', '-f', 'mp4', 'pipe:1'], { windowsHide: true, stdio: ['pipe', 'pipe', 'pipe'] });
               writerClosed = new Promise<void>(resolve => child!.once('close', code => { finishEncoder(code); resolve(); }));
               child.on('error', () => stop('The hardware video encoder could not be started.'));
               child.stdin!.on('error', () => stop('The hardware video encoder stopped accepting frames.'));

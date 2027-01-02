@@ -77,7 +77,7 @@ test('frame verification rejects replacements and bounds the queued preview', as
   const { temporaryDirectory } = await import('@xr-build/test-runner/temp');
   const { startBrowserVideo } = await import('../src/browser-video.ts');
   const root = await temporaryDirectory(t, { prefix: 'video-owned-frames' });
-  for (const change of ['document', 'layout', 'same-document', 'queue'] as const) {
+  for (const change of ['document', 'layout', 'same-document', 'queue', 'hevc'] as const) {
     const file = path.join(root, `${change}.mp4`); await fs.writeFile(file, '');
     const stat = await fs.stat(file, { bigint: true });
     const url = 'http://127.0.0.1/app', tree = { frame: { id: 'frame', loaderId: 'original', url } };
@@ -100,7 +100,7 @@ test('frame verification rejects replacements and bounds the queued preview', as
         return {};
       },
     };
-    const writes: Buffer[] = [], child = new EventEmitter() as any;
+    const writes: Buffer[] = [], child = new EventEmitter() as any; let encoderArgs: string[] = [];
     let wroteUnsafe!: () => void; const unsafeWritten = new Promise<void>(resolve => { wroteUnsafe = resolve; });
     child.exitCode = null; child.signalCode = null;
     child.stdout = new PassThrough(); child.stderr = new PassThrough();
@@ -108,8 +108,8 @@ test('frame verification rejects replacements and bounds the queued preview', as
     child.stdin.on('finish', () => { child.stdout.end(); child.exitCode = 0; child.emit('close', 0); });
     child.kill = () => { child.stdout.end(); child.exitCode = 1; child.emit('close', 1); return true; };
     const clip = startBrowserVideo({ preview: Promise.resolve({ pipe: pipe as never, targetId: 'owned', sessionId: 'session', url }),
-      file, fileId: `${stat.dev}:${stat.ino}`, format: 'h264', encoder: { exe: 'unused', vendor: 0x10de }, address: () => url,
-      spawnEncoder: (() => child) as never });
+      file, fileId: `${stat.dev}:${stat.ino}`, format: change === 'hevc' ? 'hevc' : 'h264', encoder: { exe: 'unused', vendor: 0x10de }, address: () => url,
+      spawnEncoder: ((_exe: string, args: string[]) => { encoderArgs = args; return child; }) as never });
     await castStarted;
     const png = Buffer.from('iVBORw0KGgoAAAANSUhEUgAAAAIAAAACCAYAAABytg0k', 'base64');
     const frame = (timestamp: number, tag: string) => listener({ sessionId: 'session', method: 'Page.screencastFrame', params: { sessionId: timestamp, metadata: { timestamp }, data: Buffer.concat([png, Buffer.from(tag)]).toString('base64') } });
@@ -118,6 +118,9 @@ test('frame verification rejects replacements and bounds the queued preview', as
       await held;
       for (let timestamp = 2; timestamp <= 12; timestamp++) frame(timestamp, `queued-${timestamp}`);
       releaseProof(); await clip.opened;
+      listener({ sessionId: 'session', method: 'Page.frameNavigated' });
+    } else if (change === 'hevc') {
+      await clip.opened;
       listener({ sessionId: 'session', method: 'Page.frameNavigated' });
     } else {
       await clip.opened;
@@ -136,6 +139,7 @@ test('frame verification rejects replacements and bounds the queued preview', as
     assert.match(result.reason ?? '', change === 'layout' ? /layout changed/ : /navigated or was replaced/);
     assert.equal(Buffer.concat(writes).includes(Buffer.from('safe-frame')), true);
     if (change === 'queue') assert.equal(result.dropped, 5, 'a six-frame queue drops and counts the excess');
+    else if (change === 'hevc') assert.equal(encoderArgs[encoderArgs.indexOf('-tag:v') + 1], 'hvc1', 'HEVC uses the existing store and player compatible tag');
     else assert.equal(Buffer.concat(writes).includes(Buffer.from('unsafe-frame')), false, `${change} pixels never entered the encoder`);
   }
 });
