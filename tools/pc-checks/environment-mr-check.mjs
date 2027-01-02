@@ -66,7 +66,7 @@ export async function environmentMrCheck(run, options, { step, begin, withRelaun
     if (variant.id === 'look' && !look) missing.push('Look check missing.');
     if (row.movedOn || signal?.aborted) break;
   }
-  } finally { await run.restoreHeadsetGeneral(kept); }
+  } finally { await run.writeHeadsetGeneral(kept); }
   if (rows.length < variants.length) missing.push('Both variants were not measured.');
   const off = gpuP95(rows.find(row => row.id === 'off')), look = gpuP95(rows.find(row => row.id === 'look'));
   if (Number.isFinite(off) && Number.isFinite(look) && look - off > GPU_BAR_MS) faults.push(`The look costs ${(look - off).toFixed(2)} ms more p95 GPU time, over the bar of ${GPU_BAR_MS} ms.`);

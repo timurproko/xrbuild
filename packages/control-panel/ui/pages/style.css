@@ -545,4 +545,3 @@ body.plugins-page .run-dock, body.plugins-page .stats-dock, body.settings-page .
 @container (max-width: 560px) {
   .render-columns { grid-template-columns: minmax(0, 1fr); row-gap: var(--ds-space-stack); }
 }
-.environment-tint-row { display: grid; grid-template-columns: minmax(0, 1fr) auto; gap: var(--ds-space-stack); align-items: center; }

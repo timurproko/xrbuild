@@ -128,6 +128,7 @@ test('Display shows the Environment Color under VR Output, saves each edit and k
     assert.deepEqual((await admitted()).environment, { color: '#336699' }, 'values at their defaults are not admitted');
     await type('environmentTint', '#445566');
     await untilSaved({ color: '#336699', tint: '#445566', tintStrength: 25 });
+    await until(`${field('environmentTintStrength')}.value === '25'`);
     await type('environmentTintStrength', '0');
     await untilSaved({ color: '#336699', tint: '#445566' });
     await until(`!${field('environmentTint')}.disabled`);
@@ -164,6 +165,65 @@ test('Display shows the Environment Color under VR Output, saves each edit and k
     await capture('build-mr');
     await resize(390);
     await capture('build-mr');
+  });
+});
+
+// The same synthetic draw report for Output MR: only the control whose value waits is disabled, saying Refreshing, and a Tint pick at Strength 0% sends Strength 25% with it.
+test('Display MR controls while the app runs: only the waiting control is disabled, and a Tint pick at 0% raises Strength in the same request', { skip: !process.env.XRB_TEST_BROWSER, timeout: BROWSER_STARTUP_MS + 90000 }, async t => {
+  const f = await componentSettingsFixture(t), panel = f.server.panel as any;
+  panel.packagers = { found: [{ dir: f.core, packager: headsetPackager as any, run: HEADSET_DECLARATION }], problems: [] };
+  panel.nativeProviders = async () => ({ providers: [], error: null, rejected: [] });
+  const run = runSettingsClient(f.server.url);
+  await run.platform('launcher', 'headset');
+  const { values } = await run.view('launcher');
+  await run.choose('launcher', { ...values, general: { ...values.general, mode: 'mr' } });
+  panel.runner.set({ projectId: 'launcher', platform: 'headset', phase: 'running', startedMs: Date.now(), headset: { stage: 'frame', pageLoaded: true, frameReady: true, frameDocument: '11111111-1111-4111-8111-111111111111', environmentSession: 1 } });
+  panel.headsetStartup = { receive: () => 204 };
+  const held = async () => (await f.request('GET', '/api/projects/launcher/runtime-settings')).json.headset ?? {};
+  panel.previewProjection = { route: '/preview/launcher/', token: 'token', session: 'session', projectId: 'launcher', headset: { inputs: { hands: true, controllers: true, handRay: false, controllerModels: 'realistic', pointer: { ...DEFAULT_POINTER_LOOK } } } };
+  await withBrowser(async ({ navigate, evaluate, send }) => {
+    await send('Emulation.setDeviceMetricsOverride', { width: 1440, height: 1100, deviceScaleFactor: 1, mobile: false });
+    const control = (name: string) => `document.querySelector('#component-settings [name="${name}"]')`, settings = `document.querySelector('.runtime-settings').textContent`;
+    const until = async (condition: string, ms = 8000) => { for (let i = 0; i < ms / 50; i++) { if (await evaluate(condition)) return; await sleep(50); } assert.fail(`${condition}\n${await evaluate(`document.querySelector('.runtime-settings')?.innerText`)}`); };
+    const open = async () => {
+      await navigate(f.server.url, `!!document.querySelector('button.proj[data-id="launcher"]')`);
+      await evaluate(`document.querySelector('button.proj[data-id="launcher"]').click()`);
+      await until(`!!${control('environmentBrightness')} && !${control('environmentBrightness')}.disabled`);
+    };
+    const enter = async (type: string) => send('Input.dispatchKeyEvent', { type, key: 'Enter', code: 'Enter', windowsVirtualKeyCode: 13, ...(type === 'keyDown' ? { text: '\r' } : {}) });
+    const pick = async (hex: string) => {
+      const swatch = `document.querySelector('#component-settings [data-component-color="environmentTint"]')`;
+      await until(`(document.querySelector('.ds-color-popover .ds-color-hex') || ${swatch}.click()) && !!document.querySelector('.ds-color-popover .ds-color-hex')`);
+      await evaluate(`(() => { const hex = document.querySelector('.ds-color-popover .ds-color-hex'); hex.focus(); hex.select(); })()`);
+      await send('Input.insertText', { text: hex });
+      await enter('keyDown'); await enter('keyUp');
+    };
+    const pending = async () => { for (let i = 0; i < 100; i++) { const id = (await held()).environment?.requestId; if (id) return id as string; await sleep(50); } return assert.fail('no pick was held'); };
+    // The headset confirmed Output MR for this page, which is what admits an MR look.
+    panel.setRuntimeSettings('launcher', { headset: { ...((await held()) as object), confirmedMode: { requestId: '00000000-0000-4000-8000-000000000001', document: '11111111-1111-4111-8111-111111111111', mode: 'mr' } } });
+    await open();
+    const type = async (name: string, value: string) => { await evaluate(`(() => { const input = ${control(name)}; input.value = ${JSON.stringify(value)}; input.dispatchEvent(new Event('change', { bubbles: true })); })()`); };
+    const disabled = async () => evaluate(`['environmentBrightness', 'environmentTint', 'environmentTintStrength'].map(name => document.querySelector('#component-settings [name="' + name + '"]').disabled)`);
+
+    const shoot = async (name: string) => { if (!process.env.XRB_ENVIRONMENT_EVIDENCE_DIRECTORY) return; await evaluate(`${control('environmentBrightness')}.scrollIntoView({ block: 'center' })`); await writeFile(path.join(process.env.XRB_ENVIRONMENT_EVIDENCE_DIRECTORY, name), Buffer.from((await send('Page.captureScreenshot', { format: 'png' })).data, 'base64')); };
+    // A Brightness change waits for the frame: only Brightness is disabled, saying Refreshing; the other two stay usable.
+    await type('environmentBrightness', '60');
+    await until(`${settings}.includes('Refreshing')`);
+    assert.deepEqual(await disabled(), [true, false, false], 'only the waiting control is disabled');
+    await shoot('display-mr-refreshing.png');
+    const first = await pending();
+    assert.deepEqual((await held()).environment?.mr, { brightness: 60, tint: '#ff9a4a', strength: 0 });
+    assert.equal(panel.headsetFrame('', { stage: `environment:${first}:ok` }), 204);
+    await until(`!${settings}.includes('Refreshing')`);
+    assert.deepEqual(await disabled(), [false, false, false]);
+
+    // A Tint pick at Strength 0% sends the raised Strength with it, and the field shows it.
+    await pick('#aa5522');
+    await until(`${settings}.includes('Refreshing')`);
+    assert.deepEqual((await held()).environment?.mr, { brightness: 60, tint: '#aa5522', strength: 25 }, 'the tint and the raised Strength are one request');
+    await until(`${control('environmentTintStrength')}.value === '25'`);
+    await shoot('display-mr-tint-pick.png');
+    assert.equal((await run.view('launcher')).values.general.environment, undefined, 'nothing was saved');
   });
 });
 

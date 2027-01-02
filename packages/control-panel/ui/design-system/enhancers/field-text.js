@@ -19,7 +19,7 @@ export function stepProgress(lines=[]){for(let i=lines.length-1;i>=0;i--){const 
 
 export function setProgressTitle(title,text,progress=null){const label=progressLabel(progress);title.textContent=text;if(!label)return;const value=title.ownerDocument.createElement('span');value.className='ds-title-progress';value.textContent=label;title.append(' ',value);}
 
-export function sentenceText(value){let text=String(value??'').trim();if(!text)return'';text=text.replace(/\p{L}/u,letter=>letter.toLocaleUpperCase());text=text.replace(/[.!?…,;:]*$/u,'')+'.';return text;}
+export function sentenceText(value){let text=String(value??'').trim();if(!text)return'';text=text.replace(/^\p{L}/u,letter=>letter.toLocaleUpperCase());text=text.replace(/[.!?…,;:]*$/u,'')+'.';return text;}
 
 export function normalizeHelp(element){if(inReactRoot(element))return;const next=sentenceText(element.textContent);if(element.textContent!==next)element.textContent=next;}
 

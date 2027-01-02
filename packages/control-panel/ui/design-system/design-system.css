@@ -611,6 +611,8 @@ button.ds-drag-handle:active, [data-dragging] button.ds-drag-handle { cursor: gr
 .ds-number-slider > .ds-number-control { min-width: 0; }
 .ds-number-slider:has(> [data-ds-slider-unit]) { grid-template-columns: 92px minmax(0, 1fr) fit-content(30%); }
 .ds-number-slider > [data-ds-slider-unit] { grid-column: 3; grid-row: 1; overflow-wrap: anywhere; color: var(--ds-text-primary); }
+.ds-number-slider:has(> [data-ds-slider-unit]):has(> .component-color-row) { grid-template-columns: 92px minmax(0, 1fr) fit-content(30%) auto; }
+.ds-number-slider > .component-color-row { grid-column: 4; grid-row: 1; }
 .ds-number-slider > .field-error { grid-column: 1 / -1; }
 
 /* Shared control and form variations */

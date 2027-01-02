@@ -20,13 +20,11 @@ export function RunSwitch({ f, sync = false }: { f: RunSwitchModel; sync?: boole
 
 /** A percentage slider of MR's look: the number is the form field, the slider mirrors it. */
 function PercentField({ id, label, f, hint, swatch }: { id: string; label: string; f: EnvironmentSlider; hint: string; swatch?: ReactNode }) {
-  const slider = (
-    <NumberSlider className="cursor-scale-row" label={label} name={f.name} min={f.min} max={f.max} step={f.step} defaultValue={f.value} disabled={f.disabled} required fill={false} unit="%"
-      numberProps={{ id, 'aria-labelledby': `${id}-label`, 'aria-label': undefined }} sliderProps={{ 'aria-label': `${label} slider` }} />
-  );
   return (
     <Field as="div" label={<span id={`${id}-label`}>{label}</span>} hint={hint} hintAsWritten>
-      {swatch ? <span className="environment-tint-row">{slider}{swatch}</span> : slider}
+      {/* Keyed by its value so a change the panel makes (a Tint pick raising Strength) shows in the field. */}
+      <NumberSlider key={f.value} className="cursor-scale-row" label={label} name={f.name} min={f.min} max={f.max} step={f.step} defaultValue={f.value} disabled={f.disabled} required fill={false} unit="%"
+      numberProps={{ id, 'aria-labelledby': `${id}-label`, 'aria-label': undefined }} sliderProps={{ 'aria-label': `${label} slider` }} after={swatch} />
     </Field>
   );
 }

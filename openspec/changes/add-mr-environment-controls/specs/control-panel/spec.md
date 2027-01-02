@@ -1,24 +1,8 @@
-## ADDED Requirements
-
-### Requirement: MR Environment controls
-
-With Output MR, Environment SHALL show Brightness (0�100 %, default 100 %) and Tint (a Strength slider 0�100 %, default 0 %, with a colour swatch after it), each with a help line. Picking a Tint colour while Strength is 0 % SHALL raise Strength to 25 %.
-
-#### Scenario: Tint picked at no strength
-
-- **WHEN** the person picks a Tint colour while Strength is 0 %
-- **THEN** Strength becomes 25 % in the same edit
-
 ## MODIFIED Requirements
 
 ### Requirement: Headset VR Environment control
 
-For a Headset app with Output VR, Build Display SHALL show an Environment section directly under Output with a Color swatch and no View type select. With Output MR it SHALL show Brightness (0–100 %, default 100 %) and Tint (a Strength slider 0–100 %, default 0 %, with a colour swatch after it) instead, each with a help line, and keep the saved Color without discarding it. Picking a Tint colour while Strength is 0 % SHALL raise Strength to 25 %.
-
-#### Scenario: Saved with HDR
-
-- **WHEN** a test build saved an HDR choice
-- **THEN** the app opens as Color
+With Output VR, Build Display SHALL show Environment directly under Output with a Color swatch and no View type select. With Output MR it SHALL show Brightness (0–100 %, default 100 %) and Tint (a Strength slider 0–100 %, default 0 %, with a colour swatch after it), each with a help line, and keep the saved Color. An app saved with an HDR choice by a test build SHALL open as Color.
 
 #### Scenario: Choose a color
 
@@ -29,6 +13,11 @@ For a Headset app with Output VR, Build Display SHALL show an Environment sectio
 
 - **WHEN** Output is MR
 - **THEN** Environment shows Brightness and Tint at their saved values, and the saved color is kept
+
+#### Scenario: Tint picked at no strength
+
+- **WHEN** the person picks a Tint colour while Strength is 0 %
+- **THEN** Strength becomes 25 % in the same edit and the Strength field shows it
 
 ### Requirement: Live Environment during a Headset Run
 

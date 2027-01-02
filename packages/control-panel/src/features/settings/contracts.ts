@@ -27,7 +27,7 @@ export interface HeadsetEnvironmentRequest extends HeadsetModeProbe {
   sent?: number;
   /** the Output and immersive session the pick was made in (see `environmentOutput`) */
   output?: string;
-  /** a Color for VR or an MR look for MR (at least one; a frame confirms the part of its own Output) */
+  /** a Color for VR or an MR look for MR (at least one; the panel sends one); the receipt keeps every part the request carried */
   color?: string;
   mr?: import('@app/runtime/core').MrLook;
 }

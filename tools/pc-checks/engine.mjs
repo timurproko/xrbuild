@@ -531,7 +531,7 @@ export class AppRun {
     }
   }
 
-  /** The saved MR Environment of the test copy's Headset Run values (Brightness, Tint Strength), or none when `environment` is null. */
+  /** The test copy's Headset Run values, as the panel serves them. */
   async headsetView() {
     const view = await api(this.port, 'GET', `/api/projects/${this.id}/portable-run`);
     return view.platform === 'headset' ? view : this.runOnDesktop(view, 'headset');
@@ -544,8 +544,7 @@ export class AppRun {
 
   async headsetGeneral() { return { ...((await this.headsetView()).values.general ?? {}) }; }
 
-  async restoreHeadsetGeneral(general) { await this.writeHeadsetGeneral(general); }
-
+  /** Writes the Environment of the test copy's Headset Run values in MR (the saved MR Environment), or none when `environment` is null. */
   async setHeadsetEnvironment(environment) {
     const { environment: _was, ...general } = await this.headsetGeneral();
     await this.writeHeadsetGeneral({ ...general, mode: 'mr', ...(environment ? { environment } : {}) });
