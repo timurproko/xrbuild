@@ -160,12 +160,14 @@ function ActionMenu({ rows }: { rows: MenuRow[] }) {
 
 /**
  * Copied or Copy failed shows just before the button on the header's row, as in the log blocks. Only where that spot
- * would reach the eye switch or the name is it marked data-below, and it drops under the button over the stage.
+ * would reach the eye switch or the name is it marked data-below, and it drops under the button over the stage. A window
+ * resize while it shows makes that choice again.
  */
 function showCopied(button: HTMLButtonElement, ok: boolean) {
-  showCopyStatus(button, ok);
-  const pill = button.parentElement?.querySelector<HTMLElement>(':scope > .ds-copy-pill'), bar = button.closest<HTMLElement>('.shot-bar');
-  if (!pill || !bar) return;
+  const bar = button.closest<HTMLElement>('.shot-bar');
+  showCopyStatus(button, ok, bar ? pill => placeCopied(pill, bar) : undefined);
+}
+function placeCopied(pill: HTMLElement, bar: HTMLElement) {
   pill.removeAttribute('data-below');
   const edge = pill.getBoundingClientRect().left - 6, row = bar.getBoundingClientRect().bottom;
   // The platform badge counts only while it is on the row; wrapped out of it, it is not on screen.
