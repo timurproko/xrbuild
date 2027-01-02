@@ -17,6 +17,7 @@ export const controls = [
   () => new Kit.Trackball('Trackball', 0.056),
   () => new Kit.Dialog({ title: 'Dialog', text: 'Body' }),
   () => new Kit.TextField({ title: 'Field', placeholder: 'Type' }),
+  () => new Kit.Keyboard(),
 ];
 function graphics(object: THREE.Object3D): unknown[] {
   const result: unknown[] = [];

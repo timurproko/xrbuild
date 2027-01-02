@@ -149,3 +149,13 @@ export function TextField(props: TextFieldProps) {
     if (props.highlighted !== undefined) object.setHighlighted(props.highlighted);
   }} />;
 }
+
+/**
+ * The on-screen keyboard: it shows tilted while a text field has the focus in a headset session (never on a desktop, unless
+ * `showWhen="field"`), and types into that field. Place it under the voice pill. onClick is not used; onChange is not fired.
+ */
+export type KeyboardProps = ComponentProps<Kit.Keyboard> & Omit<Kit.KeyboardOptions, 'presenting'>;
+export function Keyboard(props: KeyboardProps) {
+  const app = useRuntime();
+  return <Adapter {...props} create={() => new Kit.Keyboard({ ...props, presenting: () => app.runtime.presenting })} />;
+}

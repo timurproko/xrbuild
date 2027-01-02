@@ -56,6 +56,9 @@ function textWidth(text: string, size: number, family: string): number {
 const live = new Set<TextField>();
 let focusedField: TextField | null = null;
 
+/** The field that has the focus now, if any (the on-screen keyboard types into it). */
+export function focusedTextField(): TextField | null { return focusedField; }
+
 export class TextField extends Control {
   value = '';
   /** Words still being heard: shown after the value, grey, until final. */
