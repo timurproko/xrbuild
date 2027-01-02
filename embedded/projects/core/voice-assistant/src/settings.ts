@@ -21,7 +21,7 @@ export const componentLibrary = {
     microphone: { type: 'device', label: 'Microphone', source: 'audio-input', default: 'default' },
     languages: { type: 'several', label: 'Languages', default: SPEECH_LANGUAGES.join('|'), lock: 'next-start',
       options: SPEECH_LANGUAGES.map(value => ({ value, label: SPEECH_LANGUAGE_NAMES[value] })) },
-    spoken: { type: 'choice', label: 'Spoken language', default: 'auto',
+    spoken: { type: 'choice', label: 'Spoken language', default: 'auto', optionsFrom: 'languages',
       options: [{ value: 'auto', label: 'Detect automatically' }, ...SPEECH_LANGUAGES.map(value => ({ value, label: SPEECH_LANGUAGE_NAMES[value] }))] },
     performanceTab: { type: 'heading', label: 'Performance', subtab: true },
     accuracy: { type: 'choice', label: 'Speech accuracy', default: 'standard',
@@ -42,14 +42,17 @@ const toggle = (value: string | undefined, fallback: boolean) => value === undef
 /** The settings from the scene props the panel's library values arrive as (every value a string). */
 export function readVoiceSettings(props: Record<string, string | undefined>): VoiceSettings {
   const chosen = (props.languages ?? '').split('|').filter((code): code is SpeechLanguage => SPEECH_LANGUAGES.includes(code as SpeechLanguage));
+  const languages = chosen.length ? chosen : [...DEFAULT_SETTINGS.languages];
+  // A spoken language that is not among the chosen ones has no speech pack loaded: it reads as the default, Detect automatically.
+  const spoken = pick(props.spoken, ['auto', ...languages], DEFAULT_SETTINGS.spoken);
   return {
     voice: DEFAULT_SETTINGS.voice,
     microphone: props.microphone && /^(default|device:.{1,160})$/.test(props.microphone) ? props.microphone : DEFAULT_SETTINGS.microphone,
     listening: pick(props.listening, ['continuous', 'push'], DEFAULT_SETTINGS.listening),
     feedback: toggle(props.feedback, DEFAULT_SETTINGS.feedback),
     captions: pick(props.captions, ['live', 'final', 'off'], DEFAULT_SETTINGS.captions),
-    languages: chosen.length ? chosen : [...DEFAULT_SETTINGS.languages],
-    spoken: pick(props.spoken, ['auto', ...SPEECH_LANGUAGES], DEFAULT_SETTINGS.spoken),
+    languages,
+    spoken,
     accuracy: pick(props.accuracy, ['light', 'standard', 'best'], DEFAULT_SETTINGS.accuracy),
     unsure: pick(props.unsure, ['ask', 'show', 'nothing'], DEFAULT_SETTINGS.unsure),
     multi: toggle(props.multi, DEFAULT_SETTINGS.multi),

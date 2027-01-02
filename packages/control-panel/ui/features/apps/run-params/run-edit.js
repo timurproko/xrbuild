@@ -97,7 +97,7 @@ document.addEventListener('dropdown-refused', event => {
 export async function editRunParameter(project, input, { dialog = false, after = () => {} } = {}) {
   const p = runProject(projectById(project.id) ?? project), view = projectRunView(p);
   if (!view) return;
-  const edit = runParameterEdit(view, input.dataset.runParam, input.type === 'checkbox' ? { checked: input.hasAttribute('data-run-inverted') ? !input.checked : input.checked } : { value: input.value }, { manifest: p.manifest, runDefaults: p.runDefaults ?? null, factsPending: viewFactsPending(view) });
+  const edit = runParameterEdit(view, input.dataset.runParam, input.type === 'checkbox' ? { checked: input.hasAttribute('data-run-inverted') ? !input.checked : input.checked } : { value: input.value }, { manifest: p.manifest, runDefaults: p.runDefaults ?? null, factsPending: viewFactsPending(p, view) });
   if (!edit) return;
   if (edit.param.id === 'mode' && input.dataset.modeRun !== undefined) {
     input.value = liveModeView(p)?.confirmed ?? p.manifest?.headset?.mode ?? 'mr';

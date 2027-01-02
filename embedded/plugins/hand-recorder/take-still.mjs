@@ -6,6 +6,7 @@ import { randomUUID } from 'node:crypto';
 import { parseJSON, ordinaryDirectory, hashHandle } from './input-json.mjs';
 import { demand, INPUT_LIMITS } from './input-format.mjs';
 import { boundedJSON, validateManifest } from './capture-journal.mjs';
+import { claimJournal } from './owner-lock.mjs';
 import { HAND_BONES, frameQuality, posterIndex } from './skeleton.mjs';
 import { presentHands, round } from './frame-table.mjs';
 import { PointSampler } from './framing.mjs';
@@ -133,7 +134,7 @@ export function removeVerifiedJournal(root, id, args) {
   return run;
 }
 async function removeOnce(root, id, { raw, hash = null, identity = null, meta = null }) {
-  const dir = journalDirectory(root, id), lockFile = path.join(dir, '.recovery.lock');
+  const dir = journalDirectory(root, id);
   await sweepRetired(root, id);
   if (!await fs.lstat(dir).catch(missing)) return false;
   const eligible = async () => {
@@ -142,19 +143,13 @@ async function removeOnce(root, id, { raw, hash = null, identity = null, meta = 
     if (await fs.lstat(path.join(dir, 'owner.json')).catch(missing)) return null;
     return { manifest, snapshot };
   };
-  let first, lock = null;
+  let first, claim;
   try { await ordinaryDirectory(dir); first = await eligible(); } catch { return false; }
   if (!first) return false;
-  let held;
-  try { lock = await fs.open(lockFile, 'wx'); held = await lock.stat(BIG); } catch { await lock?.close(); return false; }
-  // Only the claim file this clean-up created is ever removed: a claim at the same name in a folder that replaced this one belongs to someone else.
-  const release = async () => {
-    const now = await fs.lstat(lockFile, BIG).catch(() => null);
-    if (now && now.dev === held.dev && now.ino === held.ino) await fs.rm(lockFile, { force: true });
-  };
+  try { claim = await claimJournal(dir, id); } catch { return false; }
   // The folder that holds the claim is the one everything below is verified about; a folder put at the name later is another one.
-  let claimed = null;
-  try { claimed = await fs.lstat(dir, BIG); } catch { await lock.close(); await release(); return false; }
+  let claimed;
+  try { claimed = await fs.lstat(dir, BIG); } catch { await claim.close(); await claim.release(); return false; }
   let redundant = false, digest = null, verifiedRaw = null, orphan = false;
   try {
     const again = await eligible().catch(() => null);
@@ -165,7 +160,7 @@ async function removeOnce(root, id, { raw, hash = null, identity = null, meta = 
     else {
       const known = hash !== null && sameIdentity(identity, stat) ? hash : await fileHash(raw);
       digest = known; verifiedRaw = identityOf(stat); redundant = again.manifest.final.hash === known && sameIdentity(verifiedRaw, await fs.lstat(raw).catch(() => ({}))); }
-  } finally { await lock.close(); if (!redundant) await release(); }
+  } finally { await claim.close(); if (!redundant) await claim.release(); }
   if (!redundant) return false;
   // The claim file stays in the folder, so it is held until the folder leaves its recoverable name in one step; only the
   // renamed folder is then deleted, which can fail or stop half way without recovery ever seeing it.
@@ -180,7 +175,7 @@ async function removeOnce(root, id, { raw, hash = null, identity = null, meta = 
     if (orphan) demand(!await fs.lstat(raw).catch(missing) && !await fs.lstat(meta).catch(missing), 'Recording appeared after it was verified');
     else demand(sameIdentity(verifiedRaw, rawNow), 'Recording changed after it was verified');
     await fs.rename(dir, retired);
-  } catch (error) { await fs.rm(proofOf(retired), { force: true }); await release(); throw error; }
+  } catch (error) { await fs.rm(proofOf(retired), { force: true }); await claim.release(); throw error; }
   // A removal that fails leaves the copy where only this code looks, and the next clean-up of the take finishes it.
   await removeOwned(retired, id);
   return true;

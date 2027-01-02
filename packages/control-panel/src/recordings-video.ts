@@ -1,12 +1,12 @@
 // Videos of a running app: where they are kept and what is known about each. They live in the person's own user profile
 // (`.xrbuild/recordings/video/<app>/<id>.mp4` with `<id>.json` beside it), never in a workspace, so a clip is never
 // committed by accident. A record marked `recording` is written at Start; whatever finishes the clip links one `complete` or
-// `partial` outcome file beside it, which stands in its place, and the reservation stays as the owner token. Reading never modifies a
-// clip: only `finish` and the recovery of a clip whose writer is gone do, and listing only drops an orphaned outcome file once its
-// reservation is gone.
+// `partial` outcome file beside it, which stands in its place, and the reservation stays as the owner token. Listing only drops
+// orphaned outcomes. Recovery can also complete an interrupted Delete whose local holder has ended.
 import fs from 'node:fs/promises';
 import type { FileHandle } from 'node:fs/promises';
 import path from 'node:path';
+import { hostname } from 'node:os';
 import { randomUUID } from 'node:crypto';
 import { isScreenshotPlatform, screenshotId, userProfileRoot, type ScreenshotPlatform } from './screenshots.ts';
 import { inspectFragments, type Fragments } from './mp4.ts';
@@ -41,6 +41,15 @@ export interface VideoRecord {
 const ID = /^[0-9]{8}-[0-9]{6}-[a-z]+-[0-9a-f]{4}$/;
 /** The one published outcome of a clip: created exclusively, so whoever ends the clip first decides it for everyone. */
 const ENDED = '.final.json';
+const DELETE_LOCK = '.delete.lock';
+const UUID = /^[a-f0-9]{8}(?:-[a-f0-9]{4}){3}-[a-f0-9]{12}$/;
+const missing = (error: NodeJS.ErrnoException) => { if (error.code === 'ENOENT') return null; throw error; };
+const BIG = { bigint: true } as const;
+type DeleteClaim = { version: 1; id: string; token: string; fileId: string; stage: string; pid: number; host: string };
+const endedHere = (claim: DeleteClaim) => {
+  if (claim.host !== hostname() || !Number.isSafeInteger(claim.pid) || claim.pid <= 0) return false;
+  try { process.kill(claim.pid, 0); return false; } catch (error) { return (error as NodeJS.ErrnoException).code === 'ESRCH'; }
+};
 const APP = /^[A-Za-z0-9][A-Za-z0-9._-]{0,127}$/;
 
 const alive = (pid: number) => { try { process.kill(pid, 0); return true; } catch (error) { return (error as NodeJS.ErrnoException).code === 'EPERM'; } };
@@ -61,6 +70,7 @@ export class VideoStore {
   filePath(record: Pick<VideoRecord, 'app' | 'file'>): string { return path.join(this.appDir(record.app), record.file); }
   private sidecar(app: string, id: string): string { return path.join(this.appDir(app), `${id}.json`); }
   private ended(app: string, id: string): string { return path.join(this.appDir(app), `${id}${ENDED}`); }
+  private deleteLock(app: string, id: string): string { return path.join(this.appDir(app), `${id}${DELETE_LOCK}`); }
 
   private async realDirectory(directory: string): Promise<void> {
     const stats = await fs.lstat(directory);
@@ -192,7 +202,7 @@ export class VideoStore {
     let handle: FileHandle;
     try { handle = await this.openClip(kept); } catch (error) {
       const code = (error as NodeJS.ErrnoException).code;
-      if (code === 'ENOENT' || code === 'NOTCLIP') await this.dropReservation(kept);
+      if ((code === 'ENOENT' || code === 'NOTCLIP') && !await fs.lstat(this.deleteLock(kept.app, kept.id)).catch(missing)) await this.dropReservation(kept);
       return null;
     }
     let found: Fragments | null;
@@ -254,13 +264,18 @@ export class VideoStore {
     } catch { return null; /* a half-written, linked or hand-edited record is not listed */ }
   }
 
-  private async scan(): Promise<VideoRecord[]> {
+  private async scan(recoverDeletes = false): Promise<VideoRecord[]> {
     const found: VideoRecord[] = [];
     try { await this.realRoot(); } catch { return found; }
     for (const app of await fs.readdir(this.videoRoot).catch(() => [] as string[])) {
       if (!APP.test(app)) continue;
       try { await this.realDirectory(path.join(this.videoRoot, app)); } catch { continue; }
-      for (const name of await fs.readdir(path.join(this.videoRoot, app)).catch(() => [] as string[])) {
+      const names = await fs.readdir(this.appDir(app)).catch(() => [] as string[]);
+      if (recoverDeletes) for (const name of names) {
+        const id = name.slice(0, -DELETE_LOCK.length);
+        if (name.endsWith(DELETE_LOCK) && ID.test(id)) await this.recoverDelete(app, id).catch(() => {});
+      }
+      for (const name of names) {
         // An outcome whose reservation is gone belongs to a clip deleted while its finisher was still linking: nothing reads it, so it goes.
         if (name.endsWith(ENDED) && ID.test(name.slice(0, -ENDED.length)) && await this.reservation(app, name.slice(0, -ENDED.length)) === 'missing') { await fs.rm(path.join(this.videoRoot, app, name), { force: true }); continue; }
         if (!name.endsWith('.json') || !ID.test(name.slice(0, -5))) continue;
@@ -277,7 +292,7 @@ export class VideoStore {
    * Anyone may finish the others, and finishing reads the file, so every contender reaches the same record.
    */
   async recover(active: () => string | null = () => null): Promise<void> {
-    for (const record of await this.scan()) {
+    for (const record of await this.scan(true)) {
       if (record.state !== 'recording' || record.id === active() || await this.writing(record)) continue;
       await this.finish(record, { reason: 'The recording was interrupted before it finished.' }).catch(() => null);
     }
@@ -312,8 +327,8 @@ export class VideoStore {
    * call: an unreadable file is not a deleted clip. When it cannot be put back it is kept under its new name and the call fails too.
    * A host still writing the file makes the move fail, and nothing has changed.
    */
-  private async takeFile(record: Pick<VideoRecord, 'app' | 'id' | 'file' | 'fileId'>, emptyOnly: boolean): Promise<void> {
-    const name = this.filePath(record), grave = `${name}.${randomUUID()}.del`;
+  private async takeFile(record: Pick<VideoRecord, 'app' | 'id' | 'file' | 'fileId'>, emptyOnly: boolean, grave = `${this.filePath(record)}.${randomUUID()}.del`): Promise<void> {
+    const name = this.filePath(record);
     if (!(await fs.lstat(name)).isFile()) throw Object.assign(new Error('That is not a regular file.'), { code: 'NOTCLIP' });
     await fs.rename(name, grave);
     let ours = false, unchecked: unknown = null;
@@ -340,19 +355,84 @@ export class VideoStore {
     await this.dropReservation(record);
   }
 
-  /**
-   * Deletes a clip. The file goes first and only when it is the reserved one: while a host still writes it the system refuses,
-   * and then nothing has changed. The reservation goes next, since it is the token every finisher checks, and the outcome last.
-   */
-  async remove(record: Pick<VideoRecord, 'app' | 'id' | 'file' | 'fileId'>): Promise<void> {
+  private matchesDelete(record: VideoRecord | 'missing' | 'unreadable', app: string, claim: DeleteClaim): boolean {
+    return typeof record !== 'string' && record.app === app && record.id === claim.id && record.token === claim.token && record.fileId === claim.fileId;
+  }
+
+  private async removeDeleteRecords(app: string, claim: DeleteClaim): Promise<void> {
+    const reserved = await this.reservation(app, claim.id);
+    if (this.matchesDelete(reserved, app, claim)) await fs.rm(this.sidecar(app, claim.id), { force: true });
+    else if (reserved !== 'missing') throw new Error('The video reservation changed during Delete.');
+    const outcome = this.ended(app, claim.id);
+    const record = await this.regularFile(outcome).then(file => fs.readFile(file, 'utf8')).then(text => JSON.parse(text) as VideoRecord).catch(missing);
+    if (record && this.matchesDelete(record, app, claim)) await fs.rm(outcome, { force: true });
+  }
+
+  private async recoverDelete(app: string, id: string): Promise<void> {
+    const lock = this.deleteLock(app, id), held = await fs.lstat(lock, BIG);
+    if (!held.isFile() || held.nlink !== 1n || held.size > 4096n) return;
+    const handle = await fs.open(lock, 'r');
+    let claim: DeleteClaim;
+    try {
+      const stat = await handle.stat(BIG);
+      if (stat.dev !== held.dev || stat.ino !== held.ino || stat.nlink !== 1n || stat.size > 4096n) return;
+      const buffer = Buffer.alloc(4097), { bytesRead } = await handle.read(buffer);
+      if (bytesRead > 4096) return;
+      claim = JSON.parse(buffer.toString('utf8', 0, bytesRead)) as DeleteClaim;
+    } finally { await handle.close(); }
+    if (claim?.version !== 1 || claim.id !== id || !UUID.test(claim.stage) || !UUID.test(claim.token) || !/^\d+:\d+$/.test(claim.fileId) || !endedHere(claim)) return;
+    const assertHeld = async () => {
+      const now = await fs.lstat(lock, BIG);
+      if (now.dev !== held.dev || now.ino !== held.ino || now.ctimeNs !== held.ctimeNs) throw new Error('The video Delete lock changed during recovery.');
+    };
+    const media = this.filePath({ app, file: `${id}.mp4` }), staged = `${media}.${claim.stage}.del`;
+    const raw = await fs.lstat(media, BIG).catch(missing), grave = await fs.lstat(staged, BIG).catch(missing);
+    const reserved = await this.reservation(app, id);
+    if (reserved !== 'missing' && !this.matchesDelete(reserved, app, claim)) return;
+    if (grave) {
+      if (!grave.isFile() || `${grave.dev}:${grave.ino}` !== claim.fileId || grave.nlink !== (raw ? 2n : 1n)) return;
+      if (raw && (raw.dev !== grave.dev || raw.ino !== grave.ino || reserved === 'missing')) return;
+      await assertHeld();
+      const now = await fs.lstat(staged, BIG), mediaNow = await fs.lstat(media, BIG).catch(missing);
+      if (now.dev !== grave.dev || now.ino !== grave.ino || now.ctimeNs !== grave.ctimeNs ||
+          mediaNow?.dev !== raw?.dev || mediaNow?.ino !== raw?.ino) return;
+      await fs.unlink(staged);
+    }
+    if (!raw) {
+      await assertHeld();
+      await this.removeDeleteRecords(app, claim);
+      this.where.delete(id);
+    }
+    await assertHeld();
+    await fs.unlink(lock);
+  }
+
+  /** The Delete claim records the exact reserved file and staged name before the first move. */
+  async remove(record: Pick<VideoRecord, 'app' | 'id' | 'file' | 'fileId' | 'token'>): Promise<void> {
     try { await this.realRoot(); await this.realDirectory(this.appDir(record.app)); } catch { return; }
-    // A file that the system will not let go of (a host still holds it) leaves everything as it was: no metadata goes first.
-    try { await this.takeFile(record, false); } catch (error) { if ((error as NodeJS.ErrnoException).code !== 'ENOENT') throw error; }
-    await this.unpin(record.id);
-    this.where.delete(record.id);
-    for (const file of [this.sidecar(record.app, record.id), this.ended(record.app, record.id)]) {
-      const stats = await fs.lstat(file).catch(() => null);
-      if (stats && !stats.isDirectory()) await fs.rm(file, { force: true });
+    const { app, id, file, token, fileId } = record;
+    if (!ID.test(id) || file !== `${id}.mp4` || !token || !fileId) throw new Error('That video has no valid reservation.');
+    const claim: DeleteClaim = { version: 1, id, token, fileId, stage: randomUUID(), pid: process.pid, host: hostname() };
+    const reserved = await this.reservation(app, id);
+    if (reserved === 'missing') return;
+    if (!this.matchesDelete(reserved, app, claim)) throw new Error('The video reservation changed before Delete.');
+    const lock = this.deleteLock(app, id), handle = await fs.open(lock, 'wx');
+    let held;
+    try {
+      held = await handle.stat(BIG);
+      await handle.writeFile(JSON.stringify(claim));
+      const again = await this.reservation(app, id);
+      if (!this.matchesDelete(again, app, claim)) throw new Error('The video reservation changed before Delete.');
+      // A file the host still holds leaves both metadata records intact.
+      try { await this.takeFile(record, false, `${this.filePath(record)}.${claim.stage}.del`); }
+      catch (error) { if ((error as NodeJS.ErrnoException).code !== 'ENOENT') throw error; }
+      await this.unpin(id);
+      await this.removeDeleteRecords(app, claim);
+      this.where.delete(id);
+    } finally {
+      await handle.close();
+      const now = await fs.lstat(lock, BIG).catch(missing);
+      if (held && now?.dev === held.dev && now.ino === held.ino) await fs.unlink(lock);
     }
   }
 }

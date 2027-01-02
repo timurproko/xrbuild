@@ -270,6 +270,31 @@ test('the journal folder goes when a take is published and verified, and for an 
   await assert.rejects(fs.stat(newer.writer.dir), { code: 'ENOENT' }, 'a take that already has its still is tidied too');
 });
 
+test('startup skips a non-UUID partial folder and still removes a released journal of a deleted take', { skip: !apiFile, timeout: 5000 }, async t => {
+  const userHome = await scratch(t), { entry, writer } = await save(userHome, 10, { keepJournal: true });
+  const library = new RecordingLibrary(handsPlace(userHome)), { raw, meta } = library.paths(entry.id);
+  await fs.unlink(raw); await fs.unlink(meta);
+  const invalid = path.join(library.root, '.partial-not-a-take');
+  await fs.mkdir(invalid); await fs.writeFile(path.join(invalid, 'keep'), 'not a journal');
+  const readdir = fs.readdir, remove = fs.rm;
+  t.mock.method(fs, 'readdir', async (folder, options) => {
+    const items = await readdir(folder, options);
+    return folder === library.root && options?.withFileTypes ? items.sort((a, b) => Number(b.name === path.basename(invalid)) - Number(a.name === path.basename(invalid))) : items;
+  });
+  let finished;
+  const removed = new Promise(resolve => { finished = resolve; });
+  t.mock.method(fs, 'rm', async (target, options) => {
+    const result = await remove(target, options);
+    if (path.basename(target).startsWith(entry.id) && target.endsWith('.retired.json')) finished();
+    return result;
+  });
+  await service(t, userHome);
+  await removed;
+  assert.equal(await fs.readFile(path.join(invalid, 'keep'), 'utf8'), 'not a journal');
+  await assert.rejects(fs.access(writer.dir), { code: 'ENOENT' });
+  assert.deepEqual(await library.list(), []);
+});
+
 test('a journal that is live, unreleased, recovered, owned, under recovery or whose hash is not the take\'s is left for recovery, by a tile and by Delete', { skip: !apiFile }, async t => {
   const userHome = await scratch(t), h = track(), writer = await createCaptureWriter(handsPlace(userHome), { tracks: [h] }), root = path.join(userHome, 'recordings', 'hands');
   writer.enqueue(candidate(event(h)), 1); await writer.checkpoint(100);

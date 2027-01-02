@@ -11,7 +11,7 @@ import { RecordingLibrary } from '../library.mjs';
 import { openRecording } from '../input-reader.mjs';
 import { assembleAndPublish } from '../capture-publish.mjs';
 import { boundedJSON,atomicJSON,appendRecord } from '../capture-journal.mjs';
-import { track,event,scratch,roundedFileIds } from './storage-fixtures.mjs';
+import { track,event,scratch,roundedFileIds,exitStorage } from './storage-fixtures.mjs';
 import { main } from '../recover.mjs';
 const candidate=e=>{const{clipSequence,...c}=e;return c;};
 async function child(home,phase){const p=spawn(process.execPath,[fileURLToPath(new URL('./capture-crash.fixture.mjs',import.meta.url)),home,phase],{stdio:['ignore','pipe','pipe']});let error='';p.stderr.on('data',b=>error+=b);const code=await new Promise((resolve,reject)=>{p.once('error',reject);p.once('exit',resolve);});assert.equal(code,0,error);return(await fs.readFile(path.join(home,'take-id'),'utf8')).trim();}
@@ -66,6 +66,45 @@ test('live/reused PID, unknown owner, foreign locks and changed generation refus
   const unknown=await manifest(w.dir);unknown.released=false;unknown.owner.host='different-host';unknown.owner.pid=999999;await atomicJSON(path.join(w.dir,'manifest.json'),unknown);await assert.rejects(recoverCapture(home,w.id),/unverifiable/);await assert.rejects(recoverCapture(home,w.id,{offlineGeneration:'changed'}));
   const result=await recoverCapture(home,w.id,{offlineGeneration:unknown.generation});assert.equal(result.id,w.id);assert.ok((await manifest(w.dir)).recovery.confirmedGeneration);
 });
+test('explicit recovery releases legacy claims left by real process exits in recovery and journal cleanup', async t => {
+  for (const phase of ['recover-journal', 'clean-journal']) {
+    const home = await scratch(t), h = track(), library = new RecordingLibrary(home);
+    let id;
+    if (phase === 'recover-journal') {
+      const writer = await createCaptureWriter(home, { tracks: [h] });
+      writer.enqueue(candidate(event(h)), 1); await writer.checkpoint(100); await writer.abandon();
+      id = writer.id;
+    } else id = await child(home, 'metadata-published');
+    const dir = path.join(library.root, '.partial-' + id), lock = path.join(dir, '.recovery.lock');
+    const before = phase === 'clean-journal' ? await library.entry(id) : null;
+    await exitStorage(home, phase, id);
+    const note = await fs.readFile(lock, 'utf8');
+    const ended = JSON.parse(note);
+    assert.equal(ended.id, id);
+    assert.equal(ended.owner.host, os.hostname());
+    if (phase === 'recover-journal') {
+      const generation = (await manifest(dir)).generation;
+      for (const [bytes, reason] of [
+        ['', /owner that cannot be checked/],
+        [JSON.stringify({ ...ended, owner: { ...ended.owner, host: 'different-host' } }), /owner that cannot be checked/],
+        [JSON.stringify({ ...ended, owner: { ...ended.owner, pid: process.pid } }), /busy/],
+        [JSON.stringify({ ...ended, id: '00000000-0000-0000-0000-000000000000' }), /another take/],
+      ]) {
+        await fs.writeFile(lock, bytes);
+        await assert.rejects(recoverCapture(home, id, { offlineGeneration: generation }), reason);
+        assert.equal(await fs.readFile(lock, 'utf8'), bytes);
+      }
+      await fs.writeFile(lock, note);
+    }
+    const item = await recoverCapture(home, id);
+    assert.equal(item.id, id);
+    if (before) assert.deepEqual(item, before, 'a completed take is not republished');
+    assert.deepEqual(await recoverCapture(home, id), item);
+    assert.deepEqual((await library.list()).map(entry => entry.id), [id]);
+    await assert.rejects(fs.access(lock), { code: 'ENOENT' });
+  }
+});
+
 test('hardlinks, hash conflict, arbitrary paths and zero-duration prefixes refuse',async t=>{
   await assert.rejects(recoverCapture('unused','../outside'));await assert.rejects(main(['--home','unused','--id','../outside']));
   const home=await scratch(t),w=await createCaptureWriter(home,{tracks:[track()]});await w.abandon();await assert.rejects(recoverCapture(home,w.id),/No usable/);

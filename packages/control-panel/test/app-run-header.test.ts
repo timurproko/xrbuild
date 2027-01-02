@@ -71,7 +71,7 @@ test('run controls pair Start/Stop with a fixed-width status whose tone follows 
 test('network failures do not erase the loaded plugins',async()=>{
   // Restart error routing is exercised by launch-blockers.test.ts and update-activation-browser.test.ts.
   const app=await appSource();
-  assert.match(app,/state\.plugins = await api\('GET', '\/api\/plugins'\)\.catch\(\(\) => state\.plugins \?\? null\);/);
+  assert.match(app,/state\.plugins = await api\('GET', '\/api\/plugins'\)\.catch\(\(\) => \{[^}]*return state\.plugins \?\? null; \}\);/);
 });
 
 // Intent: with Apps and another page open side by side, a run still starting whose page already draws read Running on
@@ -87,7 +87,7 @@ test('the list bulb follows the header status in place and blinks only while sta
   const ui=path.resolve(import.meta.dirname,'../ui');
   const [app,style]=await Promise.all(['pages/app.js','design-system/design-system.css'].map(file=>/(?:^|[\/])app\.js$/.test(file)?appSource():fs.readFile(path.join(ui,file),'utf8')));
   assert.match(app,/runDotPhase\(appRunStatusLabel\(r, state\.status\)\)/);
-  assert.match(app,/setRunStatus\(runState, appRunStatusLabel\(r, s\)\)/);
+  assert.match(app,/setRunStatus\(runState, appRunStatusLabel\(r, s\), runningApp\(\)\?\.name\)/);
   assert.match(app,/renderStatsDock\(running \? \(r\.headset && !r\.headset\.frameReady \? null : s\) : null\);\r?\n\s*syncRunDot\(\);/);
   assert.match(style,/\.run-dot \{ display: block; width: 9px; height: 9px; border-radius: var\(--ds-radius-round\); \}\r?\n\.run-dot:is\(\.launching, \.stopping\) \{ animation: blink/);
 });

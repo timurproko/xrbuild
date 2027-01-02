@@ -8,7 +8,7 @@ import { regular, same, writeAll } from './input-json.mjs';
 import { boundIdentity, pinnedRead, stillCollector, writeStill } from './take-still.mjs';
 import { atomicJSON, journalPath, journalRecord, syncDirectory, JOURNAL_MAX } from './capture-journal.mjs';
 export const persistManifest = (dir,m) => atomicJSON(path.join(dir,'manifest.json'),m);
-export async function assembleAndPublish(home,dir,m,{maxClipSequence=Infinity,published={}}={}) {
+export async function assembleAndPublish(home,dir,m,{maxClipSequence=Infinity,published={},underLibraryLock=null}={}) {
   const final=m.final; demand(final,'Take is not sealed'); validateInputHeader(final.header); m.tracks.forEach(validateTrack);
   const library=new RecordingLibrary(home), files=library.paths(m.id), staging=path.join(dir,'assembled.json');
   // Reconcile our exact hardlink alias if interrupted between link and unlink.
@@ -41,7 +41,8 @@ export async function assembleAndPublish(home,dir,m,{maxClipSequence=Infinity,pu
   const verifiedStaging = !rawStat ? await regular(staging) : null;
   // What the verifying read hashed must still be the file now stood on, or the hash would vouch for other bytes.
   demand(boundIdentity(verified, verifiedRaw ?? verifiedStaging),'Recording changed after it was verified');
-  const entry=await library.locked(async()=>{
+  const publish=underLibraryLock??(work=>library.locked(work,true,m.id));
+  const entry=await publish(async()=>{
     const existing=await fs.lstat(files.raw).catch(e=>{if(e.code==='ENOENT')return null;throw e;});
     if(existing) demand(verifiedRaw && same(verifiedRaw,existing),'Raw changed during publication');
     const meta=await fs.lstat(files.meta).catch(e=>{if(e.code==='ENOENT')return null;throw e;});
@@ -70,6 +71,6 @@ export async function assembleAndPublish(home,dir,m,{maxClipSequence=Infinity,pu
     if(bound&&still) await writeStill(files.raw,still,bound).catch(()=>{});
     published.raw=files.raw; published.identity=bound;
     return result;
-  },true,m.id);
+  });
   return entry;
 }

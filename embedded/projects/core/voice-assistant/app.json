@@ -115,6 +115,7 @@
         "type": "choice",
         "label": "Spoken language",
         "default": "auto",
+        "optionsFrom": "languages",
         "options": [
           {
             "value": "auto",

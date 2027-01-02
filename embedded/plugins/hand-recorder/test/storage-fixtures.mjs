@@ -1,9 +1,12 @@
 import fs from 'node:fs/promises';
+import { execFile } from 'node:child_process';
+import { promisify } from 'node:util';
 import { createRequire } from 'node:module';
 import { fileURLToPath, pathToFileURL } from 'node:url';
 import { SCHEMAS, INPUT_LIMITS } from '../input-format.mjs';
 if (!process.env.XRB_PLUGIN_API) throw new Error('Tests require XRB_PLUGIN_API');
 const { temporaryDirectory } = await import(pathToFileURL(createRequire(process.env.XRB_PLUGIN_API).resolve('@xr-build/plugin-api/testing-temp')).href);
+export const exitStorage = (home, phase, id) => promisify(execFile)(process.execPath, [fileURLToPath(new URL('./storage-exit.fixture.mjs', import.meta.url)), home, phase, id]);
 export const ID = '11111111-1111-4111-8111-111111111111';
 export function track(kind = 'hands', trackId = kind) {
   return { trackId, kind, schema: { id: SCHEMAS[kind], version: 1 }, source: { owner: 'core:fixture', id: kind, sourceEpoch: 'source-1', trackEpoch: 'track-1' }, capture: { stage: 'fixture', fidelity: 'synthetic' }, units: { hands: 'panel-metres:x-right,y-up,z-viewer', mouse: 'normalized-surface', keyboard: 'utf16' }[kind], clock: { domain: 'fixture-ms', mappings: [{ segment: 0, sourceOriginMs: 1000, offsetOriginMs: 0, scale: 1, uncertaintyMs: 0 }] }, initialState: { known: false }, bounds: { eventBytes: { hands: INPUT_LIMITS.eventBytes, mouse: 16384, keyboard: 131072 }[kind], stateItems: 256, textBytes: kind === 'keyboard' ? 65536 : 0 } };
